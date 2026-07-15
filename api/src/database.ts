@@ -3,6 +3,10 @@ import path from 'path';
 
 const DB_PATH = process.env.DATABASE_PATH || path.join(__dirname, '..', 'data', 'plantio.db');
 
+export function getDatabasePath(): string {
+  return DB_PATH;
+}
+
 let db: Database.Database;
 
 export function getDb(): Database.Database {
@@ -279,6 +283,12 @@ function initSchema() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Migrations for existing databases

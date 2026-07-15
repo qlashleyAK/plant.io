@@ -17,7 +17,9 @@ import notificationsRouter from './routes/notifications';
 import aiRouter from './routes/ai';
 import schedulesRouter from './routes/schedules';
 import pushRouter from './routes/push';
+import systemRouter from './routes/system';
 import { startScheduler } from './scheduler';
+import { startStorageMonitor } from './storage';
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
@@ -66,6 +68,7 @@ async function main() {
   app.use('/api/ai', aiRouter);
   app.use('/api/schedules', schedulesRouter);
   app.use('/api/push', pushRouter);
+  app.use('/api/system', systemRouter);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -187,6 +190,9 @@ async function main() {
 
   startScheduler();
   console.log('[Scheduler] Actuator scheduler started');
+
+  startStorageMonitor();
+  console.log('[Storage] Disk monitor started');
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[API] plant.io API listening on port ${PORT}`);
