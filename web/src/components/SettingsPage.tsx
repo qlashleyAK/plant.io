@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSensorStore } from '../stores/sensorStore';
 import { api } from '../hooks/useApi';
 import { Settings, Server, Database, Radio, HardDrive, Sparkles, Loader2 } from 'lucide-react';
+import { StorageManagement } from './StorageManagement';
 
 interface AiStatus {
   configured: boolean;
@@ -33,6 +34,8 @@ export function SettingsPage() {
         <Settings className="w-5 h-5 text-emerald-500" />
         <h2 className="text-lg font-semibold text-gray-100">Settings</h2>
       </div>
+
+      <StorageManagement />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">

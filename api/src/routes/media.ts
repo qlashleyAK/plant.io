@@ -3,6 +3,7 @@ import multer from 'multer';
 import { getDb } from '../database';
 import { v4 as uuid } from 'uuid';
 import path from 'path';
+import crypto from 'crypto';
 import { uploadToS3, getPresignedUrl, deleteFromS3, getS3Object, S3_BUCKET } from '../s3';
 
 const upload = multer({
@@ -42,34 +43,68 @@ router.get('/', (req: Request, res: Response) => {
 router.post('/upload', upload.array('files', 20), async (req: Request, res: Response) => {
   const db = getDb();
   const files = req.files as Express.Multer.File[];
-  const { grow_id, timepoint_id, camera_id, source, caption, tags } = req.body;
+  const { grow_id, timepoint_id, observation_id, camera_id, source, caption, tags } = req.body;
 
   const results = [];
   for (const file of files) {
     const id = uuid();
+    const observationId = observation_id || uuid();
     const ext = path.extname(file.originalname);
     const filename = `${id}${ext}`;
     const key = s3Key(filename);
+    const capturedAt = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+    const checksum = crypto.createHash('sha256').update(file.buffer).digest('hex');
+    const captureSettings = JSON.stringify({
+      transport: 'upload',
+      original_name: file.originalname,
+      mime_type: file.mimetype,
+    });
 
     await uploadToS3(key, file.buffer, file.mimetype);
 
-    db.prepare(`
-      INSERT INTO media (id, grow_id, timepoint_id, camera_id, source, s3_key, s3_bucket, original_name, mime_type, size, caption, tags, captured_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-    `).run(
-      id,
-      grow_id || null,
-      timepoint_id || null,
-      camera_id || null,
-      source || 'manual',
-      key,
-      S3_BUCKET,
-      file.originalname,
-      file.mimetype,
-      file.size,
-      caption || null,
-      tags || null,
-    );
+    try {
+      db.transaction(() => {
+        db.prepare(`
+          INSERT OR IGNORE INTO observations (
+            id, grow_id, timepoint_id, observed_at, source, schema_version, metadata
+          ) VALUES (?, ?, ?, ?, 'upload', 1, ?)
+        `).run(
+          observationId,
+          grow_id || null,
+          timepoint_id || null,
+          capturedAt,
+          JSON.stringify({ camera_id: camera_id || null }),
+        );
+        db.prepare(`
+          INSERT INTO media (
+            id, grow_id, timepoint_id, observation_id, camera_id, source,
+            s3_key, s3_bucket, original_name, mime_type, size, caption, tags,
+            checksum_sha256, capture_settings, trigger_type, schema_version, captured_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upload', 1, ?)
+        `).run(
+          id,
+          grow_id || null,
+          timepoint_id || null,
+          observationId,
+          camera_id || null,
+          source || 'manual',
+          key,
+          S3_BUCKET,
+          file.originalname,
+          file.mimetype,
+          file.size,
+          caption || null,
+          tags || null,
+          checksum,
+          captureSettings,
+          capturedAt,
+        );
+      })();
+    } catch (error) {
+      await deleteFromS3(key);
+      throw error;
+    }
 
     results.push(db.prepare('SELECT * FROM media WHERE id = ?').get(id));
   }
@@ -113,7 +148,14 @@ router.delete('/:id', async (req: Request, res: Response) => {
   const db = getDb();
   const media = db.prepare('SELECT * FROM media WHERE id = ?').get(req.params.id) as any;
   if (media) {
-    try { await deleteFromS3(media.s3_key); } catch {}
+    try {
+      await deleteFromS3(media.s3_key);
+    } catch (error) {
+      res.status(502).json({
+        error: `Object deletion failed; metadata was preserved: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      return;
+    }
   }
   db.prepare('DELETE FROM media WHERE id = ?').run(req.params.id);
   res.status(204).send();

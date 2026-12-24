@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, Sprout, Settings, Menu, Leaf, History, Camera, Database, Zap, Power, CalendarClock, LogOut } from 'lucide-react';
+import { Activity, Sprout, Settings, Menu, Leaf, History, Camera, Database, Zap, Power, CalendarClock, LogOut, Sparkles, Box } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
 
 interface Props {
@@ -10,10 +10,12 @@ interface Props {
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: Activity },
+  { id: 'digital-twin', label: 'Digital Twin', icon: Box },
   { id: 'controls', label: 'Controls', icon: Power },
   { id: 'schedules', label: 'Schedules', icon: CalendarClock },
   { id: 'automations', label: 'Automations', icon: Zap },
   { id: 'grows', label: 'Lab Notebook', icon: Sprout },
+  { id: 'assistant', label: 'Assistant', icon: Sparkles },
   { id: 'history', label: 'History', icon: History },
   { id: 'cameras', label: 'Cameras', icon: Camera },
   { id: 'exports', label: 'Data Export', icon: Database },

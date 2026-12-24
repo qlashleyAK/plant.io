@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '../hooks/useApi';
 import type { GrowDetail as GrowDetailType, Timepoint, ProtocolPhase, TimepointTemplate, CheckField, Camera as CameraType, AiReviewConfig } from '../types';
 import { TimepointEntry } from './TimepointEntry';
@@ -6,7 +6,7 @@ import { MediaGallery } from './MediaGallery';
 import {
   ArrowLeft, Plus, Clock, CheckCircle2, Circle, FlaskConical,
   Camera, Leaf, Scissors, Eye, ListChecks, Wand2, Trash2, ChevronDown, ChevronUp, AlertTriangle,
-  Sparkles, Send, Loader2, TrendingUp, FileText, MessageCircle, History,
+  Sparkles,
 } from 'lucide-react';
 
 const PAGE_SIZE = 30;
@@ -27,7 +27,7 @@ interface Props { growId: string; onBack: () => void; }
 
 export function GrowDetail({ growId, onBack }: Props) {
   const [grow, setGrow] = useState<GrowDetailType | null>(null);
-  const [activeTab, setActiveTab] = useState<'timeline' | 'protocol' | 'media' | 'ai'>('protocol');
+  const [activeTab, setActiveTab] = useState<'timeline' | 'protocol' | 'media'>('protocol');
   const [selectedTp, setSelectedTp] = useState<string | null>(null);
   const [expandedPhase, setExpandedPhase] = useState<string | null>(null);
   const [showPhaseForm, setShowPhaseForm] = useState(false);
@@ -125,7 +125,6 @@ export function GrowDetail({ growId, onBack }: Props) {
     { id: 'protocol' as const, label: 'Protocol' },
     { id: 'timeline' as const, label: `Timeline (${pendingCount} pending)` },
     { id: 'media' as const, label: 'Media' },
-    { id: 'ai' as const, label: 'AI Assistant' },
   ];
 
   return (
@@ -426,238 +425,6 @@ export function GrowDetail({ growId, onBack }: Props) {
       />}
 
       {activeTab === 'media' && <MediaGallery growId={growId} />}
-
-      {activeTab === 'ai' && <NotebookAI growId={growId} growName={grow.name} />}
-    </div>
-  );
-}
-
-/* ===== Notebook AI assistant ===== */
-
-interface AiMsg { role: 'user' | 'assistant'; text: string; model?: string; duration_ms?: number; context?: any; }
-
-function NotebookAI({ growId, growName }: { growId: string; growName: string }) {
-  const [messages, setMessages] = useState<AiMsg[]>([]);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [conversations, setConversations] = useState<any[]>([]);
-  const [showHistory, setShowHistory] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    api.ai.status().then((s: any) => setAiAvailable(s.configured && s.connected)).catch(() => setAiAvailable(false));
-    api.ai.conversations({ grow_id: growId }).then(setConversations).catch(() => {});
-  }, [growId]);
-
-  useEffect(() => {
-    if (conversations.length > 0 && !conversationId) {
-      loadConversation(conversations[0].id);
-    }
-  }, [conversations]);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages]);
-
-  const loadConversation = async (id: string) => {
-    try {
-      const c = await api.ai.conversation(id);
-      setConversationId(id);
-      setMessages((c.messages || []).map((m: any) => ({
-        role: m.role, text: m.content, model: m.model, duration_ms: m.duration_ms,
-        context: m.context ? JSON.parse(m.context) : undefined,
-      })));
-      setShowHistory(false);
-    } catch {}
-  };
-
-  const startNew = () => {
-    setConversationId(null);
-    setMessages([]);
-    setShowHistory(false);
-  };
-
-  const deleteConv = async (id: string) => {
-    await api.ai.deleteConversation(id);
-    setConversations((prev) => prev.filter((c) => c.id !== id));
-    if (conversationId === id) startNew();
-  };
-
-  const send = async (prompt: string, mode: 'analyze' | 'generate' | 'chat' = 'chat') => {
-    const text = prompt.trim();
-    if (!text || loading) return;
-    setInput('');
-    setMessages((prev) => [...prev, { role: 'user', text }]);
-    setLoading(true);
-    try {
-      const res = await api.ai.notebook(growId, text, mode, undefined, conversationId || undefined);
-      setMessages((prev) => [...prev, {
-        role: 'assistant', text: res.response, model: res.model, duration_ms: res.duration_ms, context: res.context,
-      }]);
-      if (res.conversation_id) {
-        setConversationId(res.conversation_id);
-        api.ai.conversations({ grow_id: growId }).then(setConversations).catch(() => {});
-      }
-    } catch (err: any) {
-      setMessages((prev) => [...prev, { role: 'assistant', text: `Error: ${err.message}` }]);
-    }
-    setLoading(false);
-  };
-
-  if (aiAvailable === null) {
-    return (
-      <div className="flex items-center justify-center py-20 text-gray-500">
-        <Loader2 size={18} className="animate-spin mr-2" /> Checking AI availability...
-      </div>
-    );
-  }
-
-  if (!aiAvailable) {
-    return (
-      <div className="text-center py-20">
-        <Sparkles size={32} className="mx-auto text-gray-700 mb-3" />
-        <p className="text-gray-500">Ollama not connected</p>
-        <p className="text-xs text-gray-600 mt-1">
-          Set <code className="bg-gray-800 px-1.5 py-0.5 rounded text-[11px]">OLLAMA_HOST</code> in docker-compose.yml to enable AI features.
-        </p>
-      </div>
-    );
-  }
-
-  const quickActions = [
-    { label: 'Analyze grow status', icon: TrendingUp, mode: 'analyze' as const, prompt: 'Analyze the current state of this grow. What trends do you see in the sensor data? Are there any concerns?' },
-    { label: 'Summarize progress', icon: FileText, mode: 'analyze' as const, prompt: 'Summarize the progress of this grow so far. What has been completed and what is upcoming?' },
-    { label: 'Suggest next steps', icon: Wand2, mode: 'generate' as const, prompt: 'Based on the current grow state, protocol, and data, what should I focus on next? Generate specific actionable recommendations.' },
-    { label: 'Check for issues', icon: AlertTriangle, mode: 'analyze' as const, prompt: 'Review the sensor data and timepoint entries for any anomalies, out-of-range values, or potential problems that need attention.' },
-  ];
-
-  return (
-    <div className="flex flex-col" style={{ height: 'calc(100vh - 220px)' }}>
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Sparkles size={16} className="text-purple-400" />
-          <span className="text-sm text-gray-400">AI assistant for <span className="text-gray-200">{growName}</span></span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {conversations.length > 0 && (
-            <button onClick={() => setShowHistory(!showHistory)}
-              className="flex items-center gap-1 px-2 py-1 text-[11px] text-gray-500 hover:text-gray-300 rounded-lg hover:bg-gray-800/50 transition-colors"
-              title="Chat history">
-              <History size={12} /> {conversations.length}
-            </button>
-          )}
-          {conversationId && (
-            <button onClick={startNew}
-              className="px-2 py-1 text-[11px] text-purple-400 hover:text-purple-300 rounded-lg hover:bg-gray-800/50 transition-colors">
-              + New
-            </button>
-          )}
-        </div>
-      </div>
-
-      {showHistory && (
-        <div className="border border-gray-800 rounded-xl mb-3 max-h-40 overflow-y-auto scrollbar-thin bg-gray-900/60">
-          {conversations.map((c) => (
-            <div key={c.id}
-              className={`flex items-center justify-between px-3 py-2 hover:bg-gray-800/50 transition-colors ${c.id === conversationId ? 'bg-gray-800/30' : ''}`}>
-              <button onClick={() => loadConversation(c.id)} className="flex-1 text-left min-w-0">
-                <p className={`text-xs truncate ${c.id === conversationId ? 'text-gray-200' : 'text-gray-400'}`}>{c.title}</p>
-                <p className="text-[10px] text-gray-600">{c.message_count} messages · {new Date(c.updated_at).toLocaleDateString()}</p>
-              </button>
-              <button onClick={() => deleteConv(c.id)} className="text-gray-700 hover:text-red-400 p-1 shrink-0 ml-2"><Trash2 size={11} /></button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div ref={scrollRef} className="flex-1 overflow-y-auto space-y-4 min-h-0 mb-4 scrollbar-thin overscroll-contain">
-        {messages.length === 0 && (
-          <div className="space-y-4">
-            <div className="text-center py-8">
-              <Sparkles size={28} className="mx-auto text-gray-700 mb-3" />
-              <p className="text-sm text-gray-500">Ask questions about this grow or use a quick action below</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {quickActions.map((a) => (
-                <button key={a.label} onClick={() => send(a.prompt, a.mode)}
-                  className="flex items-center gap-2.5 p-3 rounded-xl bg-gray-900/60 border border-gray-800 hover:border-purple-500/30 hover:bg-gray-800/60 text-left transition-all group">
-                  <a.icon size={16} className="text-gray-600 group-hover:text-purple-400 transition-colors shrink-0" />
-                  <span className="text-sm text-gray-400 group-hover:text-gray-200 transition-colors">{a.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {messages.map((m, i) => (
-          <div key={i} className={`${m.role === 'user' ? 'flex justify-end' : ''}`}>
-            <div className={`max-w-[85%] rounded-xl px-4 py-3 ${
-              m.role === 'user'
-                ? 'bg-purple-600/20 border border-purple-500/20 text-gray-200'
-                : 'bg-gray-900/60 border border-gray-800 text-gray-300'
-            }`}>
-              {m.role === 'assistant' && (
-                <div className="flex items-center gap-1.5 mb-2">
-                  <Sparkles size={11} className="text-purple-400" />
-                  <span className="text-[10px] text-gray-600">AI Response</span>
-                </div>
-              )}
-              <div className="text-sm whitespace-pre-wrap break-words leading-relaxed">{m.text}</div>
-              {m.model && (
-                <div className="flex items-center gap-3 mt-2 pt-2 border-t border-gray-800/50">
-                  <span className="text-[10px] text-gray-600">{m.model}</span>
-                  <span className="text-[10px] text-gray-600">{((m.duration_ms || 0) / 1000).toFixed(1)}s</span>
-                  {m.context && (
-                    <span className="text-[10px] text-gray-600">Day {m.context.day}{m.context.phase ? ` · ${m.context.phase}` : ''}</span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-
-        {loading && (
-          <div className="flex items-center gap-2 text-sm text-gray-500 px-2">
-            <Loader2 size={14} className="animate-spin" /> Thinking...
-          </div>
-        )}
-      </div>
-
-      <div className="border-t border-gray-800 pt-3">
-        <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about this grow..."
-            className="flex-1 bg-gray-900/60 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-purple-500/40 transition-colors"
-            disabled={loading}
-          />
-          <button type="submit" disabled={loading || !input.trim()}
-            className="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-gray-800 disabled:text-gray-600 text-white rounded-xl transition-colors">
-            <Send size={14} />
-          </button>
-        </form>
-        <div className="flex gap-1.5 mt-2">
-          <button onClick={() => send('What is the overall health status of this grow right now?', 'analyze')}
-            disabled={loading}
-            className="px-2 py-1 text-[10px] rounded-lg bg-gray-800/50 text-gray-500 hover:text-gray-300 hover:bg-gray-800 disabled:opacity-40 transition-colors">
-            <MessageCircle size={9} className="inline mr-1" />Health check
-          </button>
-          <button onClick={() => send('What should I log at my next timepoint?', 'generate')}
-            disabled={loading}
-            className="px-2 py-1 text-[10px] rounded-lg bg-gray-800/50 text-gray-500 hover:text-gray-300 hover:bg-gray-800 disabled:opacity-40 transition-colors">
-            <MessageCircle size={9} className="inline mr-1" />Next timepoint
-          </button>
-          <button onClick={() => send('Generate a brief progress note for the lab notebook based on recent data.', 'generate')}
-            disabled={loading}
-            className="px-2 py-1 text-[10px] rounded-lg bg-gray-800/50 text-gray-500 hover:text-gray-300 hover:bg-gray-800 disabled:opacity-40 transition-colors">
-            <MessageCircle size={9} className="inline mr-1" />Progress note
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

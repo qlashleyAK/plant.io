@@ -135,6 +135,19 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ growId, prompt, mode, ...(model ? { model } : {}), ...(conversation_id ? { conversation_id } : {}) }),
       }),
+    chat: (body: {
+      message: string;
+      conversation_id?: string;
+      grow_id?: string;
+      attachments?: { type: 'media'; id: string }[];
+      model?: string;
+    }) =>
+      request<any>('/ai/chat', { method: 'POST', body: JSON.stringify(body) }),
+    applyProposal: (message_id: string, proposal_index: number) =>
+      request<any>('/ai/proposals/apply', {
+        method: 'POST',
+        body: JSON.stringify({ message_id, proposal_index }),
+      }),
     conversations: (params?: Record<string, string>) => {
       const qs = params ? '?' + new URLSearchParams(params).toString() : '';
       return request<any[]>(`/ai/conversations${qs}`);

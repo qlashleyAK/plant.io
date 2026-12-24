@@ -32,6 +32,12 @@ const EMPTY_FORM = {
   grow_id: '', phase_id: '', priority: 0,
 };
 
+const DUTY_PRESETS = [
+  { label: 'Mist', on: 5, interval: 30 },
+  { label: 'Cycle', on: 15, interval: 60 },
+  { label: 'Long cycle', on: 60, interval: 300 },
+];
+
 function DutyCycleBar({ interval, onTime }: { interval: number; onTime: number }) {
   const pct = Math.min((onTime / interval) * 100, 100);
   return (
@@ -39,7 +45,9 @@ function DutyCycleBar({ interval, onTime }: { interval: number; onTime: number }
       <div className="flex-1 h-2 bg-gray-800 rounded-full overflow-hidden">
         <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-[10px] text-gray-500 whitespace-nowrap">{onTime}s ON / {interval - onTime}s OFF</span>
+      <span className="text-[10px] text-gray-500 whitespace-nowrap">
+        {onTime}s ON / {Math.max(interval - onTime, 0)}s OFF · {Math.round(pct)}%
+      </span>
     </div>
   );
 }
@@ -138,6 +146,9 @@ export function SchedulesPage() {
       setGrowDetail(null);
     }
   }, [form.grow_id]);
+
+  const dutyCycleInvalid = form.mode === 'duty_cycle'
+    && (form.interval_seconds < 1 || form.on_seconds < 1 || form.on_seconds > form.interval_seconds);
 
   return (
     <div className="space-y-6">
@@ -240,7 +251,7 @@ export function SchedulesPage() {
                             </div>
                             <div>
                               <label className="text-[10px] text-gray-500 uppercase">ON Duration (seconds)</label>
-                              <input type="number" min={1} value={form.on_seconds}
+                              <input type="number" min={1} max={form.interval_seconds} value={form.on_seconds}
                                 onChange={(e) => setForm({ ...form, on_seconds: parseInt(e.target.value) || 1 })}
                                 className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 mt-1" />
                             </div>
@@ -248,7 +259,36 @@ export function SchedulesPage() {
                         )}
 
                         {form.mode === 'duty_cycle' && (
-                          <DutyCycleBar interval={form.interval_seconds} onTime={form.on_seconds} />
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap gap-2">
+                              {DUTY_PRESETS.map((preset) => (
+                                <button key={preset.label} type="button"
+                                  onClick={() => setForm({
+                                    ...form,
+                                    on_seconds: preset.on,
+                                    interval_seconds: preset.interval,
+                                  })}
+                                  className={`rounded-md border px-2 py-1 text-[10px] transition-colors ${
+                                    form.on_seconds === preset.on && form.interval_seconds === preset.interval
+                                      ? 'border-blue-500 bg-blue-500/15 text-blue-300'
+                                      : 'border-gray-700 text-gray-500 hover:text-gray-300'
+                                  }`}>
+                                  {preset.label} · {preset.on}s/{preset.interval}s
+                                </button>
+                              ))}
+                            </div>
+                            <label className="block">
+                              <span className="sr-only">On duration within each cycle</span>
+                              <input type="range" min={1} max={Math.max(form.interval_seconds, 1)}
+                                value={Math.min(form.on_seconds, Math.max(form.interval_seconds, 1))}
+                                onChange={(e) => setForm({ ...form, on_seconds: Number(e.target.value) })}
+                                className="w-full accent-emerald-500" />
+                            </label>
+                            <DutyCycleBar interval={form.interval_seconds} onTime={form.on_seconds} />
+                            {dutyCycleInvalid && (
+                              <p className="text-xs text-red-400">ON duration must be between 1 second and the cycle interval.</p>
+                            )}
+                          </div>
                         )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -287,7 +327,7 @@ export function SchedulesPage() {
                             className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-400 hover:text-gray-200">
                             <X size={12} /> Cancel
                           </button>
-                          <button onClick={() => save(a.id)} disabled={!form.name}
+                          <button onClick={() => save(a.id)} disabled={!form.name.trim() || dutyCycleInvalid}
                             className="flex items-center gap-1 px-4 py-1.5 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40">
                             <Check size={12} /> {editId ? 'Update' : 'Create'}
                           </button>

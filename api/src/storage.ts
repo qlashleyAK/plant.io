@@ -104,7 +104,7 @@ export function getStorageStatus() {
   const freeBytes = stats.bavail * stats.bsize;
   const usedPercent = totalBytes > 0 ? ((totalBytes - freeBytes) / totalBytes) * 100 : 0;
   const policy = getDataPolicy();
-  const level = usedPercent >= policy.disk_critical_percent
+  const level: 'ok' | 'warning' | 'critical' = usedPercent >= policy.disk_critical_percent
     ? 'critical'
     : usedPercent >= policy.disk_warning_percent
       ? 'warning'

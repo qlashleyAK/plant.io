@@ -42,7 +42,19 @@ function initSchema() {
       value REAL,
       value_text TEXT,
       timestamp TEXT NOT NULL DEFAULT (datetime('now')),
-      FOREIGN KEY (sensor_id) REFERENCES sensors(id) ON DELETE CASCADE
+      event_time TEXT,
+      ingest_time TEXT,
+      grow_id TEXT,
+      observation_id TEXT,
+      device_id TEXT,
+      unit TEXT,
+      quality_flags TEXT NOT NULL DEFAULT '[]',
+      raw_payload TEXT,
+      schema_version INTEGER NOT NULL DEFAULT 1,
+      sequence INTEGER,
+      FOREIGN KEY (sensor_id) REFERENCES sensors(id) ON DELETE CASCADE,
+      FOREIGN KEY (grow_id) REFERENCES grows(id) ON DELETE SET NULL,
+      FOREIGN KEY (observation_id) REFERENCES observations(id) ON DELETE SET NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_telemetry_sensor_ts
@@ -121,10 +133,27 @@ function initSchema() {
       FOREIGN KEY (timepoint_id) REFERENCES timepoints(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS observations (
+      id TEXT PRIMARY KEY,
+      grow_id TEXT,
+      timepoint_id TEXT,
+      observed_at TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'capture',
+      schema_version INTEGER NOT NULL DEFAULT 1,
+      metadata TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (grow_id) REFERENCES grows(id) ON DELETE SET NULL,
+      FOREIGN KEY (timepoint_id) REFERENCES timepoints(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_observations_grow_time
+      ON observations(grow_id, observed_at);
+
     CREATE TABLE IF NOT EXISTS media (
       id TEXT PRIMARY KEY,
       grow_id TEXT,
       timepoint_id TEXT,
+      observation_id TEXT,
       camera_id TEXT,
       source TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual', 'auto_capture', 'upload')),
       s3_key TEXT NOT NULL,
@@ -136,10 +165,16 @@ function initSchema() {
       height INTEGER,
       caption TEXT,
       tags TEXT,
+      checksum_sha256 TEXT,
+      capture_settings TEXT,
+      trigger_type TEXT,
+      trigger_id TEXT,
+      schema_version INTEGER NOT NULL DEFAULT 1,
       captured_at TEXT NOT NULL DEFAULT (datetime('now')),
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (grow_id) REFERENCES grows(id) ON DELETE SET NULL,
       FOREIGN KEY (timepoint_id) REFERENCES timepoints(id) ON DELETE SET NULL,
+      FOREIGN KEY (observation_id) REFERENCES observations(id) ON DELETE SET NULL,
       FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE SET NULL
     );
 
@@ -289,6 +324,11 @@ function initSchema() {
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Migrations for existing databases
@@ -316,4 +356,58 @@ function initSchema() {
   if (tpCols2.length > 0 && !tpCols2.find(c => c.name === 'ai_config')) {
     db.exec('ALTER TABLE timepoints ADD COLUMN ai_config TEXT');
   }
+
+  runMigration('2026-07-analysis-ready-events', () => {
+    ensureColumn('telemetry', 'event_time', 'TEXT');
+    ensureColumn('telemetry', 'ingest_time', 'TEXT');
+    ensureColumn('telemetry', 'grow_id', 'TEXT REFERENCES grows(id) ON DELETE SET NULL');
+    ensureColumn('telemetry', 'observation_id', 'TEXT REFERENCES observations(id) ON DELETE SET NULL');
+    ensureColumn('telemetry', 'device_id', 'TEXT');
+    ensureColumn('telemetry', 'unit', 'TEXT');
+    ensureColumn('telemetry', 'quality_flags', `TEXT NOT NULL DEFAULT '[]'`);
+    ensureColumn('telemetry', 'raw_payload', 'TEXT');
+    ensureColumn('telemetry', 'schema_version', 'INTEGER NOT NULL DEFAULT 1');
+    ensureColumn('telemetry', 'sequence', 'INTEGER');
+
+    ensureColumn('media', 'observation_id', 'TEXT REFERENCES observations(id) ON DELETE SET NULL');
+    ensureColumn('media', 'checksum_sha256', 'TEXT');
+    ensureColumn('media', 'capture_settings', 'TEXT');
+    ensureColumn('media', 'trigger_type', 'TEXT');
+    ensureColumn('media', 'trigger_id', 'TEXT');
+    ensureColumn('media', 'schema_version', 'INTEGER NOT NULL DEFAULT 1');
+
+    db.exec(`
+      UPDATE telemetry
+      SET event_time = COALESCE(event_time, timestamp),
+          ingest_time = COALESCE(ingest_time, timestamp),
+          device_id = COALESCE(device_id, sensor_id),
+          unit = COALESCE(unit, (SELECT unit FROM sensors WHERE sensors.id = telemetry.sensor_id))
+      WHERE event_time IS NULL OR ingest_time IS NULL OR device_id IS NULL OR unit IS NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_telemetry_event_time
+        ON telemetry(event_time DESC);
+      CREATE INDEX IF NOT EXISTS idx_telemetry_grow_time
+        ON telemetry(grow_id, event_time DESC);
+      CREATE INDEX IF NOT EXISTS idx_telemetry_observation
+        ON telemetry(observation_id);
+      CREATE INDEX IF NOT EXISTS idx_media_observation
+        ON media(observation_id);
+    `);
+  });
+}
+
+function ensureColumn(table: string, column: string, definition: string) {
+  const columns = db.pragma(`table_info(${table})`) as { name: string }[];
+  if (!columns.some((item) => item.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function runMigration(id: string, migrate: () => void) {
+  const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(id);
+  if (applied) return;
+  db.transaction(() => {
+    migrate();
+    db.prepare('INSERT INTO schema_migrations (id) VALUES (?)').run(id);
+  })();
 }

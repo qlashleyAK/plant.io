@@ -1,7 +1,8 @@
 import Database from 'better-sqlite3';
-import { S3Client, PutObjectCommand, HeadBucketCommand, CreateBucketCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadBucketCommand, CreateBucketCommand } from '@aws-sdk/client-s3';
 import mqtt from 'mqtt';
 import { v4 as uuid } from 'uuid';
+import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
@@ -90,6 +91,7 @@ async function processSchedule(schedule: any, camera: any): Promise<void> {
   const db = getDb();
   const captureTime = new Date().toISOString().replace('T', ' ').replace('Z', '').replace(/\.\d+$/, '');
   const mediaId = uuid();
+  const observationId = uuid();
 
   console.log(`[CAPTURE] Camera "${camera.name}" (${camera.type}) -> schedule ${schedule.id}`);
 
@@ -97,6 +99,13 @@ async function processSchedule(schedule: any, camera: any): Promise<void> {
     const imageBuffer = await captureFromSource(camera);
 
     const s3Key = `captures/${camera.id}/${captureTime.slice(0, 10)}/${mediaId}.jpg`;
+    const checksum = crypto.createHash('sha256').update(imageBuffer).digest('hex');
+    const captureSettings = JSON.stringify({
+      camera_type: camera.type,
+      resolution_w: camera.resolution_w,
+      resolution_h: camera.resolution_h,
+      schedule_id: schedule.id,
+    });
     await s3.send(new PutObjectCommand({
       Bucket: S3_BUCKET,
       Key: s3Key,
@@ -104,19 +113,44 @@ async function processSchedule(schedule: any, camera: any): Promise<void> {
       ContentType: 'image/jpeg',
     }));
 
-    db.prepare(`
-      INSERT INTO media (id, grow_id, camera_id, source, s3_key, s3_bucket, original_name, mime_type, size, captured_at)
-      VALUES (?, ?, ?, 'auto_capture', ?, ?, ?, 'image/jpeg', ?, ?)
-    `).run(
-      mediaId,
-      schedule.grow_id || null,
-      camera.id,
-      s3Key,
-      S3_BUCKET,
-      `${camera.name}_${captureTime}.jpg`,
-      imageBuffer.length,
-      captureTime,
-    );
+    try {
+      db.transaction(() => {
+        db.prepare(`
+          INSERT INTO observations (
+            id, grow_id, observed_at, source, schema_version, metadata
+          ) VALUES (?, ?, ?, 'scheduled_capture', 1, ?)
+        `).run(
+          observationId,
+          schedule.grow_id || null,
+          captureTime,
+          JSON.stringify({ camera_id: camera.id, schedule_id: schedule.id }),
+        );
+        db.prepare(`
+          INSERT INTO media (
+            id, grow_id, observation_id, camera_id, source, s3_key, s3_bucket,
+            original_name, mime_type, size, checksum_sha256, capture_settings,
+            trigger_type, trigger_id, schema_version, captured_at
+          )
+          VALUES (?, ?, ?, ?, 'auto_capture', ?, ?, ?, 'image/jpeg', ?, ?, ?, 'schedule', ?, 1, ?)
+        `).run(
+          mediaId,
+          schedule.grow_id || null,
+          observationId,
+          camera.id,
+          s3Key,
+          S3_BUCKET,
+          `${camera.name}_${captureTime}.jpg`,
+          imageBuffer.length,
+          checksum,
+          captureSettings,
+          schedule.id,
+          captureTime,
+        );
+      })();
+    } catch (error) {
+      await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: s3Key }));
+      throw error;
+    }
 
     const nextCapture = new Date(Date.now() + schedule.interval_seconds * 1000)
       .toISOString().replace('T', ' ').replace('Z', '').replace(/\.\d+$/, '');
@@ -129,9 +163,11 @@ async function processSchedule(schedule: any, camera: any): Promise<void> {
       mqttClient.publish(`pio/capture/${camera.id}`, JSON.stringify({
         camera_id: camera.id,
         media_id: mediaId,
+        observation_id: observationId,
         s3_key: s3Key,
         captured_at: captureTime,
         size: imageBuffer.length,
+        checksum_sha256: checksum,
       }));
     }
 
@@ -145,6 +181,7 @@ async function processOnDemandCapture(camera: any, growId?: string, timepointId?
   const db = getDb();
   const captureTime = new Date().toISOString().replace('T', ' ').replace('Z', '').replace(/\.\d+$/, '');
   const mediaId = uuid();
+  const observationId = uuid();
 
   console.log(`[CAPTURE] On-demand: camera "${camera.name}" (${camera.type}), source=${source || 'manual'}`);
 
@@ -152,6 +189,13 @@ async function processOnDemandCapture(camera: any, growId?: string, timepointId?
     const imageBuffer = await captureFromSource(camera);
 
     const s3Key = `captures/${camera.id}/${captureTime.slice(0, 10)}/${mediaId}.jpg`;
+    const checksum = crypto.createHash('sha256').update(imageBuffer).digest('hex');
+    const triggerType = source || (timepointId ? 'timepoint' : 'manual');
+    const captureSettings = JSON.stringify({
+      camera_type: camera.type,
+      resolution_w: camera.resolution_w,
+      resolution_h: camera.resolution_h,
+    });
     await s3.send(new PutObjectCommand({
       Bucket: S3_BUCKET,
       Key: s3Key,
@@ -159,28 +203,58 @@ async function processOnDemandCapture(camera: any, growId?: string, timepointId?
       ContentType: 'image/jpeg',
     }));
 
-    db.prepare(`
-      INSERT INTO media (id, grow_id, timepoint_id, camera_id, source, s3_key, s3_bucket, original_name, mime_type, size, captured_at)
-      VALUES (?, ?, ?, ?, 'auto_capture', ?, ?, ?, 'image/jpeg', ?, ?)
-    `).run(
-      mediaId,
-      growId || null,
-      timepointId || null,
-      camera.id,
-      s3Key,
-      S3_BUCKET,
-      `${camera.name}_${captureTime}.jpg`,
-      imageBuffer.length,
-      captureTime,
-    );
+    try {
+      db.transaction(() => {
+        db.prepare(`
+          INSERT INTO observations (
+            id, grow_id, timepoint_id, observed_at, source, schema_version, metadata
+          ) VALUES (?, ?, ?, ?, ?, 1, ?)
+        `).run(
+          observationId,
+          growId || null,
+          timepointId || null,
+          captureTime,
+          triggerType,
+          JSON.stringify({ camera_id: camera.id, trigger_id: triggerId || null }),
+        );
+        db.prepare(`
+          INSERT INTO media (
+            id, grow_id, timepoint_id, observation_id, camera_id, source,
+            s3_key, s3_bucket, original_name, mime_type, size, checksum_sha256,
+            capture_settings, trigger_type, trigger_id, schema_version, captured_at
+          )
+          VALUES (?, ?, ?, ?, ?, 'auto_capture', ?, ?, ?, 'image/jpeg', ?, ?, ?, ?, ?, 1, ?)
+        `).run(
+          mediaId,
+          growId || null,
+          timepointId || null,
+          observationId,
+          camera.id,
+          s3Key,
+          S3_BUCKET,
+          `${camera.name}_${captureTime}.jpg`,
+          imageBuffer.length,
+          checksum,
+          captureSettings,
+          triggerType,
+          triggerId || null,
+          captureTime,
+        );
+      })();
+    } catch (error) {
+      await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: s3Key }));
+      throw error;
+    }
 
     if (mqttClient?.connected) {
       mqttClient.publish(`pio/capture/${camera.id}`, JSON.stringify({
         camera_id: camera.id,
         media_id: mediaId,
+        observation_id: observationId,
         s3_key: s3Key,
         captured_at: captureTime,
         size: imageBuffer.length,
+        checksum_sha256: checksum,
         source: source || 'manual',
         trigger_id: triggerId || null,
       }));

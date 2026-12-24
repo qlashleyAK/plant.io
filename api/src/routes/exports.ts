@@ -31,49 +31,46 @@ router.post('/', async (req: Request, res: Response) => {
       const placeholders = sensorIds.map(() => '?').join(',');
 
       let query = `
-        SELECT t.sensor_id, s.name as sensor_name, s.unit, t.value, t.value_text, t.timestamp
+        SELECT t.sensor_id, s.name as sensor_name, COALESCE(t.unit, s.unit) as unit,
+          t.value, t.value_text, t.event_time, t.ingest_time, t.grow_id,
+          t.observation_id, t.device_id, t.quality_flags, t.schema_version, t.sequence
         FROM telemetry t JOIN sensors s ON t.sensor_id = s.id
         WHERE t.sensor_id IN (${placeholders})
       `;
       const queryParams: any[] = [...sensorIds];
 
-      if (p.from) { query += ' AND t.timestamp >= ?'; queryParams.push(p.from); }
-      if (p.to) { query += ' AND t.timestamp <= ?'; queryParams.push(p.to); }
+      if (p.from) { query += ' AND t.event_time >= ?'; queryParams.push(p.from); }
+      if (p.to) { query += ' AND t.event_time <= ?'; queryParams.push(p.to); }
       if (grow_id) {
-        const grow = db.prepare('SELECT start_date, end_date FROM grows WHERE id = ?').get(grow_id) as any;
-        if (grow) {
-          query += ' AND t.timestamp >= ?';
-          queryParams.push(grow.start_date);
-          if (grow.end_date) { query += ' AND t.timestamp <= ?'; queryParams.push(grow.end_date); }
-        }
+        query += ' AND t.grow_id = ?';
+        queryParams.push(grow_id);
       }
 
-      query += ' ORDER BY t.timestamp ASC';
+      query += ' ORDER BY t.event_time ASC';
       const rows = db.prepare(query).all(...queryParams) as any[];
       rowCount = rows.length;
 
-      csv = 'sensor_id,sensor_name,unit,value,value_text,timestamp\n';
+      csv = 'sensor_id,sensor_name,unit,value,value_text,event_time,ingest_time,grow_id,observation_id,device_id,quality_flags,schema_version,sequence\n';
       for (const r of rows) {
-        csv += `${esc(r.sensor_id)},${esc(r.sensor_name)},${esc(r.unit)},${r.value ?? ''},${esc(r.value_text || '')},${r.timestamp}\n`;
+        csv += `${esc(r.sensor_id)},${esc(r.sensor_name)},${esc(r.unit)},${r.value ?? ''},${esc(r.value_text || '')},${r.event_time},${r.ingest_time},${r.grow_id || ''},${r.observation_id || ''},${r.device_id || ''},${esc(r.quality_flags || '[]')},${r.schema_version},${r.sequence ?? ''}\n`;
       }
     } else if (type === 'full_dataset') {
-      csv = 'record_type,id,sensor_id,sensor_name,unit,value,value_text,field_name,field_type,timestamp\n';
-      let query = 'SELECT t.sensor_id, s.name as sensor_name, s.unit, t.value, t.value_text, t.timestamp FROM telemetry t JOIN sensors s ON t.sensor_id = s.id';
+      csv = 'record_type,id,sensor_id,sensor_name,unit,value,value_text,field_name,field_type,timestamp,grow_id,observation_id,device_id,ingest_time,quality_flags,schema_version\n';
+      let query = `SELECT t.sensor_id, s.name as sensor_name, COALESCE(t.unit, s.unit) as unit,
+        t.value, t.value_text, t.event_time, t.ingest_time, t.grow_id,
+        t.observation_id, t.device_id, t.quality_flags, t.schema_version
+        FROM telemetry t JOIN sensors s ON t.sensor_id = s.id`;
       const queryParams: any[] = [];
 
       if (grow_id) {
-        const grow = db.prepare('SELECT start_date, end_date FROM grows WHERE id = ?').get(grow_id) as any;
-        if (grow) {
-          query += ' WHERE t.timestamp >= ?';
-          queryParams.push(grow.start_date);
-          if (grow.end_date) { query += ' AND t.timestamp <= ?'; queryParams.push(grow.end_date); }
-        }
+        query += ' WHERE t.grow_id = ?';
+        queryParams.push(grow_id);
       }
-      query += ' ORDER BY t.timestamp ASC';
+      query += ' ORDER BY t.event_time ASC';
       const telemetryRows = db.prepare(query).all(...queryParams) as any[];
 
       for (const r of telemetryRows) {
-        csv += `telemetry,,${esc(r.sensor_id)},${esc(r.sensor_name)},${esc(r.unit)},${r.value ?? ''},${esc(r.value_text || '')},,${r.timestamp}\n`;
+        csv += `telemetry,,${esc(r.sensor_id)},${esc(r.sensor_name)},${esc(r.unit)},${r.value ?? ''},${esc(r.value_text || '')},,,${r.event_time},${r.grow_id || ''},${r.observation_id || ''},${r.device_id || ''},${r.ingest_time},${esc(r.quality_flags || '[]')},${r.schema_version}\n`;
       }
 
       let tpQuery = `
@@ -86,12 +83,12 @@ router.post('/', async (req: Request, res: Response) => {
 
       const tpRows = db.prepare(tpQuery).all(...tpParams) as any[];
       for (const r of tpRows) {
-        csv += `timepoint,${r.timepoint_id},,,,${r.value_number ?? ''},${esc(r.value_text || '')},${esc(r.field_name)},${r.field_type},${r.scheduled_at}\n`;
+        csv += `timepoint,${r.timepoint_id},,,,${r.value_number ?? ''},${esc(r.value_text || '')},${esc(r.field_name)},${r.field_type},${r.scheduled_at},${r.grow_id || ''},,,,,1\n`;
       }
 
       rowCount = telemetryRows.length + tpRows.length;
     } else if (type === 'media_manifest') {
-      csv = 'media_id,grow_id,camera_id,source,s3_key,s3_bucket,original_name,mime_type,width,height,captured_at\n';
+      csv = 'media_id,grow_id,timepoint_id,observation_id,camera_id,source,s3_key,s3_bucket,original_name,mime_type,width,height,captured_at,checksum_sha256,capture_settings,trigger_type,trigger_id,schema_version\n';
       let mQuery = 'SELECT * FROM media';
       const mParams: any[] = [];
       if (grow_id) { mQuery += ' WHERE grow_id = ?'; mParams.push(grow_id); }
@@ -100,7 +97,7 @@ router.post('/', async (req: Request, res: Response) => {
       const mediaRows = db.prepare(mQuery).all(...mParams) as any[];
       rowCount = mediaRows.length;
       for (const r of mediaRows) {
-        csv += `${r.id},${r.grow_id || ''},${r.camera_id || ''},${r.source},${r.s3_key},${r.s3_bucket},${esc(r.original_name)},${r.mime_type},${r.width || ''},${r.height || ''},${r.captured_at}\n`;
+        csv += `${r.id},${r.grow_id || ''},${r.timepoint_id || ''},${r.observation_id || ''},${r.camera_id || ''},${r.source},${r.s3_key},${r.s3_bucket},${esc(r.original_name)},${r.mime_type},${r.width || ''},${r.height || ''},${r.captured_at},${r.checksum_sha256 || ''},${esc(r.capture_settings || '')},${r.trigger_type || ''},${r.trigger_id || ''},${r.schema_version}\n`;
       }
     }
 

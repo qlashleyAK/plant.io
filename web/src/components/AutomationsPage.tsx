@@ -15,6 +15,7 @@ const OPERATORS = [
 export function AutomationsPage() {
   const [automations, setAutomations] = useState<Automation[]>([]);
   const [sensors, setSensors] = useState<Sensor[]>([]);
+  const [actuators, setActuators] = useState<Sensor[]>([]);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [grows, setGrows] = useState<Grow[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -34,6 +35,7 @@ export function AutomationsPage() {
     ]);
     setAutomations(a);
     setSensors(s.filter((x: Sensor) => x.type === 'sensor'));
+    setActuators(s.filter((x: Sensor) => x.type === 'actuator' && x.command_topic));
     setCameras(c.filter((x: Camera) => x.enabled));
     setGrows(g.filter((x: Grow) => x.status === 'active' || x.status === 'planning'));
   }, []);
@@ -81,7 +83,13 @@ export function AutomationsPage() {
 
   const addAction = (type: AutomationAction['type']) => {
     let action: AutomationAction;
-    if (type === 'mqtt_command') action = { type: 'mqtt_command', topic: '', payload: '' };
+    if (type === 'mqtt_command') {
+      action = {
+        type: 'mqtt_command',
+        topic: actuators[0]?.command_topic || '',
+        payload: actuators[0] ? 'ON' : '',
+      };
+    }
     else if (type === 'capture') action = { type: 'capture', camera_id: cameras[0]?.id || '', grow_id: '' };
     else action = { type: 'notification', severity: 'warning', message: '' };
     setForm({ ...form, actions: [...form.actions, action] });
@@ -98,6 +106,13 @@ export function AutomationsPage() {
   };
 
   const selectedSensor = sensors.find((s) => s.id === form.sensor_id);
+  const actuatorForAction = (action: AutomationAction) =>
+    actuators.find((actuator) => actuator.command_topic === action.topic);
+  const actionsValid = form.actions.every((action) => {
+    if (action.type === 'mqtt_command') return Boolean(action.topic && action.payload);
+    if (action.type === 'capture') return Boolean(action.camera_id);
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -169,7 +184,7 @@ export function AutomationsPage() {
               <div className="flex gap-2">
                 <button onClick={() => addAction('mqtt_command')}
                   className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300">
-                  <Radio size={10} /> MQTT Command
+                  <Radio size={10} /> Actuator Command
                 </button>
                 <button onClick={() => addAction('notification')}
                   className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300">
@@ -197,26 +212,66 @@ export function AutomationsPage() {
                     <span className={`text-xs font-medium ${
                       action.type === 'mqtt_command' ? 'text-emerald-400' : action.type === 'capture' ? 'text-pink-400' : 'text-blue-400'
                     }`}>
-                      {action.type === 'mqtt_command' ? 'MQTT Command' : action.type === 'capture' ? 'Camera Capture' : 'Notification'}
+                      {action.type === 'mqtt_command' ? 'Actuator / MQTT Command' : action.type === 'capture' ? 'Camera Capture' : 'Notification'}
                     </span>
                     <button onClick={() => removeAction(i)} className="text-gray-600 hover:text-red-400">
                       <Trash2 size={12} />
                     </button>
                   </div>
                   {action.type === 'mqtt_command' ? (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-2">
                       <div>
-                        <label className="text-[10px] text-gray-500 block mb-0.5">Topic</label>
-                        <input value={action.topic || ''} onChange={(e) => updateAction(i, { topic: e.target.value })}
-                          className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-gray-200 font-mono"
-                          placeholder="airoponic/command/recovery_pump/set" />
+                        <label className="text-[10px] text-gray-500 block mb-0.5">Actuator</label>
+                        <select
+                          value={actuatorForAction(action)?.id || '__custom'}
+                          onChange={(e) => {
+                            const actuator = actuators.find((item) => item.id === e.target.value);
+                            updateAction(i, actuator
+                              ? { topic: actuator.command_topic, payload: action.payload === 'OFF' ? 'OFF' : 'ON' }
+                              : { topic: '', payload: '' });
+                          }}
+                          className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-gray-200"
+                        >
+                          {actuators.map((actuator) => (
+                            <option key={actuator.id} value={actuator.id}>{actuator.name}</option>
+                          ))}
+                          <option value="__custom">Custom MQTT command…</option>
+                        </select>
                       </div>
-                      <div>
-                        <label className="text-[10px] text-gray-500 block mb-0.5">Payload</label>
-                        <input value={action.payload || ''} onChange={(e) => updateAction(i, { payload: e.target.value })}
-                          className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-gray-200 font-mono"
-                          placeholder="ON" />
-                      </div>
+                      {actuatorForAction(action) ? (
+                        <div>
+                          <label className="text-[10px] text-gray-500 block mb-1">Set state</label>
+                          <div className="grid grid-cols-2 gap-2">
+                            {(['ON', 'OFF'] as const).map((state) => (
+                              <button key={state} type="button" onClick={() => updateAction(i, { payload: state })}
+                                className={`rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                  action.payload === state
+                                    ? state === 'ON'
+                                      ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                                      : 'border-red-500 bg-red-500/20 text-red-300'
+                                    : 'border-gray-700 bg-gray-900 text-gray-500 hover:text-gray-300'
+                                }`}>
+                                {state}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] text-gray-500 block mb-0.5">Topic</label>
+                            <input value={action.topic || ''} onChange={(e) => updateAction(i, { topic: e.target.value })}
+                              className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-gray-200 font-mono"
+                              placeholder="grow/command/pump/set" />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-gray-500 block mb-0.5">Payload</label>
+                            <input value={action.payload || ''} onChange={(e) => updateAction(i, { payload: e.target.value })}
+                              className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-gray-200 font-mono"
+                              placeholder="ON" />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : action.type === 'capture' ? (
                     <div className="grid grid-cols-2 gap-2">
@@ -262,12 +317,17 @@ export function AutomationsPage() {
                 </div>
               ))}
             </div>
+            {form.actions.length > 0 && !actionsValid && (
+              <p className="mt-2 text-xs text-red-400">
+                Complete each command target and payload before saving.
+              </p>
+            )}
           </div>
 
           <div className="flex gap-2 justify-end pt-2">
             <button onClick={() => { setShowForm(false); setEditId(null); }}
               className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-200">Cancel</button>
-            <button onClick={handleSave} disabled={!form.name || !form.sensor_id || form.actions.length === 0}
+            <button onClick={handleSave} disabled={!form.name || !form.sensor_id || form.actions.length === 0 || !actionsValid}
               className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm transition-colors disabled:opacity-40">
               {editId ? 'Update' : 'Create'}
             </button>
@@ -333,10 +393,13 @@ export function AutomationsPage() {
                         {a.type === 'mqtt_command' ? (
                           <>
                             <Radio size={10} className="text-emerald-400" />
-                            <span className="text-gray-400">Publish</span>
+                            <span className="text-gray-400">
+                              Set {actuatorForAction(a)?.name || 'MQTT topic'}
+                            </span>
                             <code className="text-emerald-300 font-mono">{a.payload}</code>
-                            <span className="text-gray-400">to</span>
-                            <code className="text-gray-300 font-mono">{a.topic}</code>
+                            {!actuatorForAction(a) && (
+                              <code className="text-gray-300 font-mono">{a.topic}</code>
+                            )}
                           </>
                         ) : a.type === 'capture' ? (
                           <>

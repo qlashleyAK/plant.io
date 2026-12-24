@@ -18,6 +18,7 @@ import aiRouter from './routes/ai';
 import schedulesRouter from './routes/schedules';
 import pushRouter from './routes/push';
 import systemRouter from './routes/system';
+import observationsRouter from './routes/observations';
 import { startScheduler } from './scheduler';
 import { startStorageMonitor } from './storage';
 
@@ -69,6 +70,7 @@ async function main() {
   app.use('/api/schedules', schedulesRouter);
   app.use('/api/push', pushRouter);
   app.use('/api/system', systemRouter);
+  app.use('/api/observations', observationsRouter);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
