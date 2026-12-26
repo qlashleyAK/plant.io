@@ -217,11 +217,16 @@ function AiPanel({ media, onClose }: { media: Media; onClose: () => void }) {
         <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center mx-auto">
           <Sparkles size={18} className="text-slate-500" aria-hidden="true" />
         </div>
-        <p className="text-sm font-medium text-slate-300">Ollama Vision Offline</p>
+        <p className="text-sm font-medium text-slate-300">AI Inference Offline</p>
         {error && <p className="text-xs text-red-300">{error}</p>}
         <p className="text-xs text-slate-500 leading-relaxed">
-          Configure <code className="bg-white/[0.06] px-1.5 py-0.5 rounded text-slate-300">OLLAMA_HOST</code> in{' '}
-          <code className="bg-white/[0.06] px-1.5 py-0.5 rounded text-slate-300">.env</code> to analyze plant imagery.
+          Configure{' '}
+          <code className="bg-white/[0.06] px-1.5 py-0.5 rounded text-slate-300">AI_BASE_URL</code>{' '}
+          (or{' '}
+          <code className="bg-white/[0.06] px-1.5 py-0.5 rounded text-slate-300">OLLAMA_HOST</code>
+          ) in{' '}
+          <code className="bg-white/[0.06] px-1.5 py-0.5 rounded text-slate-300">.env</code> to
+          analyze plant imagery.
         </p>
         <button
           type="button"

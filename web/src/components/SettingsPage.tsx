@@ -33,6 +33,27 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
+function formatContextLength(contextLength?: number): string | null {
+  if (typeof contextLength !== 'number' || !Number.isFinite(contextLength) || contextLength <= 0) {
+    return null;
+  }
+  if (contextLength >= 1_000_000) {
+    const millions =
+      contextLength % 1_048_576 === 0
+        ? contextLength / 1_048_576
+        : Number((contextLength / 1_000_000).toFixed(1));
+    return `${millions}M ctx`;
+  }
+  if (contextLength >= 1000) {
+    const k =
+      contextLength % 1024 === 0
+        ? contextLength / 1024
+        : Math.round(contextLength / 1000);
+    return `${k}k ctx`;
+  }
+  return `${Math.round(contextLength)} ctx`;
+}
+
 export function SettingsPage() {
   const deviceSearchId = useId();
   const sensors = useSensorStore((s) => s.sensors);
@@ -137,6 +158,24 @@ export function SettingsPage() {
     });
   }, [sensorList, deviceQuery, deviceFilter]);
 
+  const renderAiProviderBadge = () => {
+    if (aiStatus?.provider === 'openai') {
+      return (
+        <span className="pio-badge bg-cyan-500/[0.12] border-cyan-500/30 text-cyan-300 font-mono text-[10px]">
+          OpenAI-Compatible
+        </span>
+      );
+    }
+    if (aiStatus?.provider === 'ollama') {
+      return (
+        <span className="pio-badge bg-emerald-500/[0.12] border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
+          Ollama
+        </span>
+      );
+    }
+    return null;
+  };
+
   const renderAiStatusBadge = () => {
     if (aiLoading && !aiStatus && !aiFetchError) {
       return (
@@ -193,7 +232,7 @@ export function SettingsPage() {
               System Telemetry &amp; Console
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
-              Storage health, MQTT &amp; service endpoints, local Ollama engine status, and discovered hardware.
+              Storage health, MQTT &amp; service endpoints, AI inference engine status, and discovered hardware.
             </p>
           </div>
         </div>
@@ -367,17 +406,24 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* AI / Ollama Engine Status Card */}
+        {/* AI Inference Engine Status Card */}
         <section className="pio-card p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-4">
-            <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/[0.07]">
+            <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-white/[0.07]">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500/20 via-purple-500/15 to-emerald-500/15 border border-violet-400/25 flex items-center justify-center shrink-0">
                   <Sparkles size={16} className="text-violet-300" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-100 truncate">AI / Ollama Engine</h2>
-                  <p className="text-xs text-slate-400 truncate">Local vision &amp; text inference</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="text-sm font-semibold text-slate-100 truncate">
+                      AI Inference Engine
+                    </h2>
+                    {renderAiProviderBadge()}
+                  </div>
+                  <p className="text-xs text-slate-400 truncate mt-0.5">
+                    Vision &amp; text inference
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -396,7 +442,7 @@ export function SettingsPage() {
             </div>
 
             {aiLoading && !aiStatus && !aiFetchError ? (
-              <div className="space-y-2.5" role="status" aria-label="Checking Ollama engine">
+              <div className="space-y-2.5" role="status" aria-label="Checking AI inference engine">
                 <div className="h-9 rounded-xl pio-shimmer" />
                 <div className="h-14 rounded-xl pio-shimmer" />
               </div>
@@ -417,13 +463,13 @@ export function SettingsPage() {
                 <p className="text-xs text-slate-400 leading-relaxed">
                   Set{' '}
                   <code className="font-mono bg-white/[0.06] border border-white/[0.08] px-1.5 py-0.5 rounded text-[11px] text-emerald-300">
-                    OLLAMA_HOST
+                    AI_BASE_URL
                   </code>{' '}
-                  in{' '}
+                  (OpenAI-compatible or Ollama) in{' '}
                   <code className="font-mono bg-white/[0.06] border border-white/[0.08] px-1.5 py-0.5 rounded text-[11px] text-slate-200">
                     .env
                   </code>{' '}
-                  to enable local AI copilot and scheduled visual reviews.
+                  to enable the AI copilot and scheduled visual reviews.
                 </p>
               </div>
             ) : (
@@ -494,20 +540,55 @@ export function SettingsPage() {
                       <span>Available Models</span>
                       <span className="font-mono">{aiStatus.models.length}</span>
                     </div>
-                    <div className="pio-panel p-2 max-h-36 overflow-y-auto scrollbar-thin space-y-1">
-                      {aiStatus.models.map((m) => (
-                        <div
-                          key={m.name}
-                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg hover:bg-white/[0.03] text-xs"
-                        >
-                          <span className="font-mono text-slate-300 truncate min-w-0" title={m.name}>
-                            {m.name}
-                          </span>
-                          <span className="font-mono text-[11px] text-slate-500 shrink-0">
-                            {m.size_gb} GB
-                          </span>
-                        </div>
-                      ))}
+                    <div className="pio-panel p-2 max-h-44 overflow-y-auto scrollbar-thin space-y-1">
+                      {aiStatus.models.map((m) => {
+                        const ctxLabel = formatContextLength(m.context_length);
+                        const hasSize =
+                          typeof m.size_gb === 'number' &&
+                          Number.isFinite(m.size_gb) &&
+                          m.size_gb > 0;
+                        return (
+                          <div
+                            key={m.name}
+                            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 py-1.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.04] text-xs transition-colors"
+                          >
+                            <span
+                              className="font-mono text-slate-200 truncate min-w-0 flex-1"
+                              title={m.name}
+                            >
+                              {m.name}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {m.vision && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-500/[0.14] border border-violet-500/30 text-[10px] font-medium text-violet-200"
+                                  title="Supports image/vision input"
+                                >
+                                  <Eye size={10} className="text-violet-300" aria-hidden="true" />
+                                  Vision
+                                </span>
+                              )}
+                              {ctxLabel && (
+                                <span
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-cyan-500/[0.1] border border-cyan-500/25 font-mono text-[10px] text-cyan-200"
+                                  title={
+                                    m.context_length
+                                      ? `Context window: ${m.context_length.toLocaleString()} tokens`
+                                      : undefined
+                                  }
+                                >
+                                  {ctxLabel}
+                                </span>
+                              )}
+                              {hasSize && (
+                                <span className="font-mono text-[10px] text-slate-400">
+                                  {m.size_gb} GB
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

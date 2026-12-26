@@ -10,6 +10,7 @@ type AutomationsModule = typeof import('../src/automations');
 type SchedulerModule = typeof import('../src/scheduler');
 type MqttModule = typeof import('../src/mqtt');
 type ValidationModule = typeof import('../src/utils/validation');
+type LlmModule = typeof import('../src/llm');
 
 const TEST_ACCESS_KEY = 'test-access-key-routes-suite-987654';
 const TEST_SESSION_SECRET = 'test-session-secret-routes-suite-abcdef0123456789';
@@ -21,6 +22,7 @@ let automationsMod: AutomationsModule;
 let schedulerMod: SchedulerModule;
 let mqttMod: MqttModule;
 let validationMod: ValidationModule;
+let llmMod: LlmModule;
 
 let server: http.Server;
 let baseUrl = '';
@@ -113,6 +115,7 @@ function resetInMemoryState(): void {
   mqttMod.invalidateActiveGrowCache();
   schedulerMod.resetActuatorStates();
   schedulerMod.reloadSchedules();
+  llmMod.clearAiDiscoveryCache();
 }
 
 before(async () => {
@@ -121,7 +124,16 @@ before(async () => {
   process.env.ACCESS_KEY = TEST_ACCESS_KEY;
   process.env.SESSION_SECRET = TEST_SESSION_SECRET;
   process.env.DISABLE_RATE_LIMIT = '1';
+  delete process.env.AI_BASE_URL;
+  delete process.env.AI_API_KEY;
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_MODEL;
+  delete process.env.AI_TEXT_MODEL;
+  delete process.env.OPENAI_BASE_URL;
+  delete process.env.OPENAI_API_KEY;
   delete process.env.OLLAMA_HOST;
+  delete process.env.OLLAMA_MODEL;
+  delete process.env.OLLAMA_TEXT_MODEL;
 
   indexMod = await import('../src/index');
   database = await import('../src/database');
@@ -130,6 +142,7 @@ before(async () => {
   schedulerMod = await import('../src/scheduler');
   mqttMod = await import('../src/mqtt');
   validationMod = await import('../src/utils/validation');
+  llmMod = await import('../src/llm');
 
   database.getDb();
   const app = indexMod.createApp();
@@ -1010,6 +1023,288 @@ describe('8. Push Registration, System Prune Validation & AI Status', () => {
       } else {
         process.env.OLLAMA_HOST = prevOllama;
       }
+      llmMod.clearAiDiscoveryCache();
+    }
+  });
+
+  it('GET /api/ai/status auto-detects OpenAI-compatible /v1/models, resolves single loaded model, sends Bearer key, and omits host', async () => {
+    const savedEnv = {
+      AI_BASE_URL: process.env.AI_BASE_URL,
+      AI_API_KEY: process.env.AI_API_KEY,
+      AI_PROVIDER: process.env.AI_PROVIDER,
+      AI_MODEL: process.env.AI_MODEL,
+      AI_TEXT_MODEL: process.env.AI_TEXT_MODEL,
+      OLLAMA_HOST: process.env.OLLAMA_HOST,
+      OLLAMA_MODEL: process.env.OLLAMA_MODEL,
+      OLLAMA_TEXT_MODEL: process.env.OLLAMA_TEXT_MODEL,
+    };
+
+    delete process.env.AI_PROVIDER;
+    delete process.env.AI_MODEL;
+    delete process.env.AI_TEXT_MODEL;
+    delete process.env.OLLAMA_HOST;
+    process.env.OLLAMA_MODEL = 'llava';
+    process.env.OLLAMA_TEXT_MODEL = 'llama3.1';
+    process.env.AI_API_KEY = 'stub-openai-bearer-key';
+
+    const seenPaths: string[] = [];
+    const seenAuthHeaders: Array<string | undefined> = [];
+    let stubServer: http.Server | null = null;
+
+    try {
+      stubServer = http.createServer((req, res) => {
+        seenPaths.push(req.url || '');
+        seenAuthHeaders.push(req.headers.authorization);
+        if (req.url === '/v1/models') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              object: 'list',
+              data: [
+                {
+                  id: 'single-vlm-model',
+                  created: 1735000000,
+                  context_length: 262144,
+                  architecture: { input_modalities: ['text', 'image'] },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        stubServer!.listen(0, '127.0.0.1', () => resolve());
+        stubServer!.once('error', reject);
+      });
+
+      const stubAddr = stubServer.address() as AddressInfo;
+      const stubHostUrl = `http://127.0.0.1:${stubAddr.port}`;
+      process.env.AI_BASE_URL = stubHostUrl;
+      llmMod.clearAiDiscoveryCache();
+
+      const statusRes = await apiRequest<{
+        configured: boolean;
+        connected: boolean;
+        provider: string | null;
+        default_model: string;
+        text_model: string;
+        vision_model: string;
+        models: Array<{
+          name: string;
+          size: number;
+          vision?: boolean;
+          context_length?: number;
+        }>;
+      }>('/api/ai/status', { token: authToken });
+
+      assert.equal(statusRes.status, 200);
+      assert.equal(statusRes.body.configured, true);
+      assert.equal(statusRes.body.connected, true);
+      assert.equal(statusRes.body.provider, 'openai');
+      assert.equal(statusRes.body.default_model, 'single-vlm-model');
+      assert.equal(statusRes.body.text_model, 'single-vlm-model');
+      assert.equal(statusRes.body.vision_model, 'single-vlm-model');
+      assert.equal(statusRes.body.models.length, 1);
+      assert.equal(statusRes.body.models[0].name, 'single-vlm-model');
+      assert.equal(statusRes.body.models[0].vision, true);
+      assert.equal(statusRes.body.models[0].context_length, 262144);
+      assert.equal('host' in statusRes.body, false, 'OpenAI status must omit internal host');
+      assert.equal(statusRes.text.includes('127.0.0.1'), false, 'Status must not leak host IP');
+      assert.equal(
+        statusRes.text.includes('stub-openai-bearer-key'),
+        false,
+        'Status must not leak AI_API_KEY',
+      );
+      assert.equal(seenPaths[0], '/v1/models');
+      assert.equal(seenAuthHeaders[0], 'Bearer stub-openai-bearer-key');
+
+      // Also verify URL normalization when AI_BASE_URL already ends with /v1 (no /v1/v1 double prefix).
+      process.env.AI_BASE_URL = `${stubHostUrl}/v1`;
+      llmMod.clearAiDiscoveryCache();
+      const v1StatusRes = await apiRequest<{ connected: boolean; provider: string | null }>(
+        '/api/ai/status',
+        { token: authToken },
+      );
+      assert.equal(v1StatusRes.status, 200);
+      assert.equal(v1StatusRes.body.connected, true);
+      assert.equal(v1StatusRes.body.provider, 'openai');
+      assert.equal(seenPaths[1], '/v1/models');
+    } finally {
+      if (stubServer) {
+        const stubClose = new Promise<void>((resolve, reject) => {
+          stubServer!.close((err) => (err ? reject(err) : resolve()));
+        });
+        if (typeof stubServer.closeAllConnections === 'function') {
+          stubServer.closeAllConnections();
+        }
+        await stubClose;
+      }
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) {
+          delete process.env[k];
+        } else {
+          process.env[k] = v;
+        }
+      }
+      llmMod.clearAiDiscoveryCache();
+    }
+  });
+
+  it('POST /api/ai/chat routes through OpenAI-compatible /v1/chat/completions with auto-resolved model and persists conversation', async () => {
+    const savedEnv = {
+      AI_BASE_URL: process.env.AI_BASE_URL,
+      AI_API_KEY: process.env.AI_API_KEY,
+      AI_PROVIDER: process.env.AI_PROVIDER,
+      AI_MODEL: process.env.AI_MODEL,
+      AI_TEXT_MODEL: process.env.AI_TEXT_MODEL,
+      OLLAMA_HOST: process.env.OLLAMA_HOST,
+    };
+
+    delete process.env.AI_API_KEY;
+    delete process.env.AI_PROVIDER;
+    delete process.env.AI_MODEL;
+    delete process.env.AI_TEXT_MODEL;
+    delete process.env.OLLAMA_HOST;
+
+    const captured: { url: string; payload: Record<string, unknown> | null } = {
+      url: '',
+      payload: null,
+    };
+    let stubServer: http.Server | null = null;
+
+    try {
+      stubServer = http.createServer((req, res) => {
+        if (req.method === 'GET' && req.url === '/v1/models') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              object: 'list',
+              data: [
+                {
+                  id: 'single-vlm-model',
+                  context_length: 262144,
+                  architecture: { input_modalities: ['text', 'image'] },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+
+        if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+          captured.url = req.url;
+          const chunks: Buffer[] = [];
+          req.on('data', (chunk: Buffer) => chunks.push(chunk));
+          req.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            captured.payload = JSON.parse(raw) as Record<string, unknown>;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                id: 'chatcmpl-test-1',
+                object: 'chat.completion',
+                model: 'single-vlm-model',
+                choices: [
+                  {
+                    index: 0,
+                    message: {
+                      role: 'assistant',
+                      content: 'Reservoir pH looks stable at 5.8. Keep current misting schedule.',
+                    },
+                    finish_reason: 'stop',
+                  },
+                ],
+              }),
+            );
+          });
+          return;
+        }
+
+        res.writeHead(404);
+        res.end();
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        stubServer!.listen(0, '127.0.0.1', () => resolve());
+        stubServer!.once('error', reject);
+      });
+
+      const stubAddr = stubServer.address() as AddressInfo;
+      process.env.AI_BASE_URL = `http://127.0.0.1:${stubAddr.port}`;
+      llmMod.clearAiDiscoveryCache();
+
+      const chatRes = await apiRequest<{
+        response: string;
+        model: string;
+        provider: string;
+        conversation_id: string;
+        message_id: string;
+      }>('/api/ai/chat', {
+        method: 'POST',
+        token: authToken,
+        body: { message: 'How does my aeroponic tent look today?' },
+      });
+
+      assert.equal(chatRes.status, 200);
+      assert.equal(captured.url, '/v1/chat/completions');
+      assert.ok(captured.payload !== null, 'Expected stub to capture /v1/chat/completions body');
+      assert.equal(captured.payload.model, 'single-vlm-model');
+      assert.equal(captured.payload.stream, false);
+      assert.ok(Array.isArray(captured.payload.messages));
+
+      assert.equal(
+        chatRes.body.response,
+        'Reservoir pH looks stable at 5.8. Keep current misting schedule.',
+      );
+      assert.equal(chatRes.body.model, 'single-vlm-model');
+      assert.equal(chatRes.body.provider, 'openai');
+      assert.equal(typeof chatRes.body.message_id, 'string');
+      assert.ok(chatRes.body.message_id.length > 0);
+      assert.equal(typeof chatRes.body.conversation_id, 'string');
+      assert.ok(chatRes.body.conversation_id.length > 0);
+
+      // Verify conversation & messages persisted cleanly in SQLite.
+      const convRes = await apiRequest<{
+        id: string;
+        model: string | null;
+        messages: Array<{ id: string; role: string; content: string; model: string | null }>;
+      }>(`/api/ai/conversations/${chatRes.body.conversation_id}`, { token: authToken });
+
+      assert.equal(convRes.status, 200);
+      assert.equal(convRes.body.id, chatRes.body.conversation_id);
+      assert.equal(convRes.body.model, 'single-vlm-model');
+      assert.equal(convRes.body.messages.length, 2);
+      assert.equal(convRes.body.messages[0].role, 'user');
+      assert.equal(convRes.body.messages[0].content, 'How does my aeroponic tent look today?');
+      assert.equal(convRes.body.messages[1].role, 'assistant');
+      assert.equal(convRes.body.messages[1].id, chatRes.body.message_id);
+      assert.equal(convRes.body.messages[1].model, 'single-vlm-model');
+      assert.equal(
+        convRes.body.messages[1].content,
+        'Reservoir pH looks stable at 5.8. Keep current misting schedule.',
+      );
+    } finally {
+      if (stubServer) {
+        const stubClose = new Promise<void>((resolve, reject) => {
+          stubServer!.close((err) => (err ? reject(err) : resolve()));
+        });
+        if (typeof stubServer.closeAllConnections === 'function') {
+          stubServer.closeAllConnections();
+        }
+        await stubClose;
+      }
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) {
+          delete process.env[k];
+        } else {
+          process.env[k] = v;
+        }
+      }
+      llmMod.clearAiDiscoveryCache();
     }
   });
 });

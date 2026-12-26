@@ -6,10 +6,9 @@ import { getMqttClient } from './mqtt';
 import { sendPushNotifications } from './push';
 import { nowSqlite, parseUtcTimestamp } from './utils/time';
 import { safeJsonParse, validateTelemetryHours } from './utils/validation';
+import { LlmError, getAiConfig, runLlmChat } from './llm';
 
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llava';
-const OLLAMA_TEXT_MODEL = process.env.OLLAMA_TEXT_MODEL || 'gpt-oss:20b-heretic-ara-v3';
-const OLLAMA_TIMEOUT_MS = 120_000;
+const LLM_TIMEOUT_MS = 120_000;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 const inFlightReviews = new Set<string>();
@@ -72,6 +71,7 @@ interface MediaRow {
   id: string;
   s3_key: string;
   s3_bucket: string;
+  mime_type: string | null;
   captured_at: string;
 }
 
@@ -79,14 +79,10 @@ interface PendingAiMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  model: string;
+  model: string | null;
   duration_ms: number | null;
   context: string | null;
   created_at: string;
-}
-
-function getNormalizedOllamaHost(): string {
-  return (process.env.OLLAMA_HOST || '').trim().replace(/\/+$/, '');
 }
 
 async function streamToBuffer(stream: Readable, maxBytes = MAX_IMAGE_BYTES): Promise<Buffer> {
@@ -129,9 +125,9 @@ function getTelemetryForWindow(
 export async function performAiReview(
   timepointId: string,
 ): Promise<{ success: boolean; error?: string }> {
-  const ollamaHost = getNormalizedOllamaHost();
-  if (!ollamaHost) {
-    return { success: false, error: 'OLLAMA_HOST not configured' };
+  const aiConfig = getAiConfig();
+  if (!aiConfig.baseUrl) {
+    return { success: false, error: 'AI_BASE_URL (or OLLAMA_HOST) not configured' };
   }
 
   if (inFlightReviews.has(timepointId)) {
@@ -140,7 +136,7 @@ export async function performAiReview(
 
   inFlightReviews.add(timepointId);
   try {
-    return await executeAiReview(timepointId, ollamaHost);
+    return await executeAiReview(timepointId);
   } finally {
     inFlightReviews.delete(timepointId);
   }
@@ -148,7 +144,6 @@ export async function performAiReview(
 
 async function executeAiReview(
   timepointId: string,
-  ollamaHost: string,
 ): Promise<{ success: boolean; error?: string }> {
   const db = getDb();
   const tp = db
@@ -278,7 +273,7 @@ async function executeAiReview(
     latestPhoto =
       (db
         .prepare(`
-          SELECT id, s3_key, s3_bucket, captured_at FROM media
+          SELECT id, s3_key, s3_bucket, mime_type, captured_at FROM media
           WHERE grow_id = ? AND mime_type LIKE 'image/%'
           ORDER BY captured_at DESC LIMIT 1
         `)
@@ -313,6 +308,7 @@ async function executeAiReview(
     }
   }
 
+  const aiConfig = getAiConfig();
   const pendingMessages: PendingAiMessage[] = [];
 
   // -- Step 1: Vision assessment --
@@ -333,56 +329,47 @@ ${tp.strain ? `Strain: ${tp.strain}` : ''}
 
 Be specific and concise. Reference what you actually see.`;
 
-    pendingMessages.push({
+    const visionUserMsg: PendingAiMessage = {
       id: crypto.randomUUID(),
       role: 'user',
       content: visionPrompt,
-      model: OLLAMA_MODEL,
+      model: aiConfig.configuredVisionModel || null,
       duration_ms: null,
       context: null,
       created_at: nowSqlite(),
-    });
+    };
+    pendingMessages.push(visionUserMsg);
 
     try {
       console.log('[AI-REVIEW] Step 1: Vision analysis...');
-      const vStart = Date.now();
-      const vResp = await fetch(`${ollamaHost}/api/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: OLLAMA_MODEL,
-          prompt: visionPrompt,
-          images: [base64Image],
-          stream: false,
-          options: { temperature },
-        }),
-        signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
+      const vResult = await runLlmChat({
+        messages: [
+          {
+            role: 'user',
+            content: visionPrompt,
+            images: [{ base64: base64Image, mimeType: latestPhoto.mime_type || 'image/jpeg' }],
+          },
+        ],
+        purpose: 'vision',
+        temperature,
+        timeoutMs: LLM_TIMEOUT_MS,
       });
 
-      if (vResp.ok) {
-        const vResult = (await vResp.json()) as { response?: unknown };
-        if (typeof vResult?.response === 'string' && vResult.response.trim().length > 0) {
-          visualAssessment = vResult.response;
-          const vDuration = Date.now() - vStart;
-          console.log(`[AI-REVIEW] Vision analysis complete (${(vDuration / 1000).toFixed(1)}s)`);
+      visualAssessment = vResult.content;
+      visionUserMsg.model = vResult.model;
+      console.log(
+        `[AI-REVIEW] Vision analysis complete (${(vResult.duration_ms / 1000).toFixed(1)}s via ${vResult.provider}/${vResult.model})`,
+      );
 
-          pendingMessages.push({
-            id: crypto.randomUUID(),
-            role: 'assistant',
-            content: visualAssessment,
-            model: OLLAMA_MODEL,
-            duration_ms: vDuration,
-            context: null,
-            created_at: nowSqlite(),
-          });
-        } else {
-          console.error('[AI-REVIEW] Vision model returned non-string or empty response');
-          dataGaps.push('Visual analysis: vision model returned an invalid response');
-        }
-      } else {
-        console.error('[AI-REVIEW] Vision model error:', vResp.status);
-        dataGaps.push('Visual analysis: vision model returned an error');
-      }
+      pendingMessages.push({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: visualAssessment,
+        model: vResult.model,
+        duration_ms: vResult.duration_ms,
+        context: null,
+        created_at: nowSqlite(),
+      });
     } catch (err) {
       console.error(
         '[AI-REVIEW] Vision call failed:',
@@ -459,55 +446,43 @@ Based on ALL the data above, provide a comprehensive review with:
 
 If data is missing, note this explicitly and qualify any recommendations accordingly. Do not speculate about data you do not have.`;
 
-  pendingMessages.push({
+  const textUserMsg: PendingAiMessage = {
     id: crypto.randomUUID(),
     role: 'user',
     content: textPrompt,
-    model: OLLAMA_TEXT_MODEL,
+    model: aiConfig.configuredTextModel || null,
     duration_ms: null,
     context: null,
     created_at: nowSqlite(),
-  });
+  };
+  pendingMessages.push(textUserMsg);
 
   let reviewResponse: string;
   let reviewDuration: number;
+  let resolvedTextModel: string;
 
   try {
     console.log('[AI-REVIEW] Step 2: Comprehensive analysis...');
-    const tStart = Date.now();
-    const tResp = await fetch(`${ollamaHost}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: OLLAMA_TEXT_MODEL,
-        prompt: textPrompt,
-        stream: false,
-        options: { temperature },
-      }),
-      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
+    const tResult = await runLlmChat({
+      messages: [{ role: 'user', content: textPrompt }],
+      purpose: 'text',
+      temperature,
+      timeoutMs: LLM_TIMEOUT_MS,
     });
 
-    if (!tResp.ok) {
-      const errText = await tResp.text();
-      console.error('[AI-REVIEW] Text model error:', tResp.status, errText);
-      return { success: false, error: `Ollama text model error: ${tResp.status}` };
-    }
-
-    const tResult = (await tResp.json()) as { response?: unknown };
-    if (typeof tResult?.response !== 'string' || tResult.response.trim().length === 0) {
-      console.error('[AI-REVIEW] Text model returned invalid response payload');
-      return { success: false, error: 'Ollama text model returned an invalid response' };
-    }
-
-    reviewResponse = tResult.response;
-    reviewDuration = Date.now() - tStart;
-    console.log(`[AI-REVIEW] Analysis complete (${(reviewDuration / 1000).toFixed(1)}s)`);
+    reviewResponse = tResult.content;
+    reviewDuration = tResult.duration_ms;
+    resolvedTextModel = tResult.model;
+    textUserMsg.model = resolvedTextModel;
+    console.log(
+      `[AI-REVIEW] Analysis complete (${(reviewDuration / 1000).toFixed(1)}s via ${tResult.provider}/${resolvedTextModel})`,
+    );
 
     pendingMessages.push({
       id: crypto.randomUUID(),
       role: 'assistant',
       content: reviewResponse,
-      model: OLLAMA_TEXT_MODEL,
+      model: resolvedTextModel,
       duration_ms: reviewDuration,
       context: JSON.stringify({
         day: daysSinceStart,
@@ -521,7 +496,10 @@ If data is missing, note this explicitly and qualify any recommendations accordi
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[AI-REVIEW] Text call failed:', msg);
-    return { success: false, error: `Failed to reach Ollama: ${msg}` };
+    if (err instanceof LlmError) {
+      return { success: false, error: err.message };
+    }
+    return { success: false, error: 'Failed to reach AI service' };
   }
 
   // -- Persist conversation, timepoint results, completion, and notification atomically --
@@ -542,7 +520,7 @@ If data is missing, note this explicitly and qualify any recommendations accordi
     db.prepare(`
       INSERT INTO ai_conversations (id, grow_id, title, model, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).run(convId, tp.grow_id, notifTitle, OLLAMA_TEXT_MODEL, completedAt, completedAt);
+    `).run(convId, tp.grow_id, notifTitle, resolvedTextModel, completedAt, completedAt);
 
     const insertMsg = db.prepare(`
       INSERT INTO ai_messages (id, conversation_id, role, content, model, duration_ms, context, created_at)

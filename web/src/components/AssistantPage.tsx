@@ -83,6 +83,12 @@ function normalizeMessages(raw: AiMessage[] | undefined): ParsedAiMessage[] {
   }));
 }
 
+function getProviderLabel(provider: AiStatus['provider']): string {
+  if (provider === 'openai') return 'OpenAI-Compatible';
+  if (provider === 'ollama') return 'Ollama';
+  return 'AI';
+}
+
 export function stripProposalFence(text: string, hasProposals = true): string {
   if (!hasProposals) return text;
   return text.replace(PROPOSAL_FENCE_RE, '').trim();
@@ -298,7 +304,18 @@ export function AssistantPage() {
 
   const isOffline = aiStatus?.connected === false;
   const isOnline = aiStatus?.connected === true;
-  const availableModels = aiStatus?.models ?? [];
+  const providerLabel = getProviderLabel(aiStatus?.provider);
+  const availableModels = useMemo(() => aiStatus?.models ?? [], [aiStatus?.models]);
+  const singleModel = availableModels.length === 1 ? availableModels[0] : null;
+  const singleModelName =
+    singleModel?.name || aiStatus?.default_model || aiStatus?.text_model || null;
+
+  useEffect(() => {
+    if (!selectedModel) return;
+    if (availableModels.length <= 1 || !availableModels.some((m) => m.name === selectedModel)) {
+      setSelectedModel('');
+    }
+  }, [availableModels, selectedModel]);
 
   const send = async (prompt?: string) => {
     const text = (prompt ?? input).trim();
@@ -522,11 +539,15 @@ export function AssistantPage() {
           <div>
             <h1 className="text-base font-semibold text-slate-100">AI Grow Copilot Not Configured</h1>
             <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-              Point Plant.io at your local Ollama instance by setting{' '}
+              Point Plant.io at an OpenAI-compatible or Ollama server by setting{' '}
+              <code className="font-mono bg-white/[0.06] border border-white/[0.08] px-1.5 py-0.5 rounded-md text-[11px] text-emerald-300">
+                AI_BASE_URL
+              </code>{' '}
+              (or{' '}
               <code className="font-mono bg-white/[0.06] border border-white/[0.08] px-1.5 py-0.5 rounded-md text-[11px] text-emerald-300">
                 OLLAMA_HOST
-              </code>{' '}
-              in{' '}
+              </code>
+              ) in{' '}
               <code className="font-mono bg-white/[0.06] border border-white/[0.08] px-1.5 py-0.5 rounded-md text-[11px] text-slate-200">
                 .env
               </code>{' '}
@@ -577,7 +598,7 @@ export function AssistantPage() {
 
       {/* Main Frosted Glass Chat Workspace */}
       <section className="flex-1 flex flex-col min-w-0 pio-card overflow-hidden relative">
-        {/* Header Bar: Title, Ollama Beacon, Model & Grow Scope Controls */}
+        {/* Header Bar: Title, AI Provider Beacon, Model & Grow Scope Controls */}
         <header className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 border-b border-white/[0.07] bg-white/[0.015] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -599,31 +620,47 @@ export function AssistantPage() {
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-sm font-semibold text-slate-100 tracking-tight truncate">
                   AI Grow Copilot
                 </h1>
                 {isOnline && (
                   <span
-                    className="pio-badge bg-emerald-500/[0.1] border-emerald-500/25 text-emerald-300 font-mono text-[10px] py-0.5 px-2 shrink-0"
-                    title={aiStatus?.host ? `Connected to ${aiStatus.host}` : 'Ollama online'}
+                    className={`pio-badge font-mono text-[10px] py-0.5 px-2 shrink-0 ${
+                      aiStatus?.provider === 'openai'
+                        ? 'bg-cyan-500/[0.1] border-cyan-500/30 text-cyan-300'
+                        : 'bg-emerald-500/[0.1] border-emerald-500/25 text-emerald-300'
+                    }`}
+                    title={
+                      aiStatus?.host
+                        ? `${providerLabel} connected to ${aiStatus.host}`
+                        : `${providerLabel} online`
+                    }
                   >
                     <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" />
-                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-400" />
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 motion-reduce:hidden ${
+                          aiStatus?.provider === 'openai' ? 'bg-cyan-400' : 'bg-emerald-400'
+                        }`}
+                      />
+                      <span
+                        className={`relative inline-flex rounded-full h-1.5 w-1.5 ${
+                          aiStatus?.provider === 'openai' ? 'bg-cyan-400' : 'bg-emerald-400'
+                        }`}
+                      />
                     </span>
-                    ONLINE
+                    {providerLabel} · ONLINE
                   </span>
                 )}
                 {isOffline && (
                   <span className="pio-badge bg-red-500/[0.12] border-red-500/30 text-red-300 font-mono text-[10px] py-0.5 px-2 shrink-0">
                     <span className="inline-flex rounded-full h-1.5 w-1.5 bg-red-400" aria-hidden="true" />
-                    OFFLINE
+                    {providerLabel} · OFFLINE
                     <button
                       type="button"
                       onClick={() => void refreshAiStatus()}
                       disabled={statusChecking}
-                      aria-label="Retry Ollama connection status"
+                      aria-label={`Retry ${providerLabel} connection status`}
                       title="Retry connection"
                       className="ml-0.5 text-red-300 hover:text-red-100 transition-colors"
                     >
@@ -669,11 +706,11 @@ export function AssistantPage() {
               </div>
             </div>
 
-            {/* Model Selector (when available models exist) */}
-            {availableModels.length > 0 ? (
+            {/* Model Selector (dropdown for multiple models, clean badge for single/default model) */}
+            {availableModels.length > 1 ? (
               <div className="flex items-center gap-1.5">
                 <label htmlFor={modelSelectId} className="sr-only">
-                  Ollama model
+                  AI model
                 </label>
                 <div className="relative flex items-center">
                   <Cpu
@@ -697,13 +734,18 @@ export function AssistantPage() {
                 </div>
               </div>
             ) : (
-              (aiStatus?.default_model || aiStatus?.text_model) && (
+              singleModelName && (
                 <span
-                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.04] border border-white/[0.08] font-mono text-[11px] text-slate-300 max-w-[170px] truncate"
-                  title={aiStatus.default_model || aiStatus.text_model}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.04] border border-white/[0.08] font-mono text-[11px] text-slate-300 max-w-[200px] truncate"
+                  title={singleModel?.vision ? `${singleModelName} (Vision)` : singleModelName}
                 >
                   <Cpu size={11} className="text-violet-400 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{aiStatus.default_model || aiStatus.text_model}</span>
+                  <span className="truncate">{singleModelName}</span>
+                  {singleModel?.vision && (
+                    <span className="text-[9px] uppercase tracking-wider px-1 py-0.5 rounded bg-violet-500/20 border border-violet-500/30 text-violet-200 shrink-0">
+                      Vision
+                    </span>
+                  )}
                 </span>
               )
             )}
@@ -782,7 +824,7 @@ export function AssistantPage() {
                   const missingAttachments = qa.requiresAttachments && attachments.length === 0;
                   const isDisabled = sending || isOffline || missingGrow || missingAttachments;
                   const hint = isOffline
-                    ? 'Ollama offline'
+                    ? `${providerLabel} offline`
                     : missingGrow
                       ? 'Select a grow'
                       : missingAttachments
@@ -797,7 +839,7 @@ export function AssistantPage() {
                       disabled={isDisabled}
                       title={
                         isOffline
-                          ? 'Ollama is offline'
+                          ? `${providerLabel} is offline`
                           : missingGrow
                             ? 'Select a grow first'
                             : missingAttachments
@@ -1067,7 +1109,7 @@ export function AssistantPage() {
                 aria-label="Message to assistant"
                 placeholder={
                   isOffline
-                    ? 'Ollama is offline — reconnect to send messages...'
+                    ? `${providerLabel} is offline — check AI_BASE_URL / OLLAMA_HOST in .env...`
                     : 'Ask about sensor trends, plant health, or parameter tweaks...'
                 }
                 rows={1}
@@ -1079,7 +1121,7 @@ export function AssistantPage() {
                 type="submit"
                 disabled={sending || isOffline || !input.trim()}
                 aria-label="Send message"
-                title={isOffline ? 'Ollama is offline' : 'Send message'}
+                title={isOffline ? `${providerLabel} is offline` : 'Send message'}
                 className="pio-btn-primary flex-shrink-0 h-9 px-3.5 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs"
               >
                 {sending ? (
@@ -1094,9 +1136,16 @@ export function AssistantPage() {
 
           <div className="mt-2 px-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
             <span>
-              {isOffline
-                ? 'Ollama is unreachable · sending paused until connection recovers'
-                : 'Enter to send · Shift+Enter for newline'}
+              {isOffline ? (
+                <>
+                  {providerLabel} is unreachable · check{' '}
+                  <code className="font-mono text-slate-400">AI_BASE_URL</code> /{' '}
+                  <code className="font-mono text-slate-400">OLLAMA_HOST</code> in{' '}
+                  <code className="font-mono text-slate-400">.env</code>
+                </>
+              ) : (
+                'Enter to send · Shift+Enter for newline'
+              )}
             </span>
             {growId && growsById[growId] && (
               <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-400/90">

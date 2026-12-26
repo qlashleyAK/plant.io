@@ -257,13 +257,16 @@ export interface GrowDetail extends Grow {
 
 export interface AiModelInfo {
   name: string;
-  size_gb: number;
+  size_gb?: number | null;
   modified?: string;
+  vision?: boolean;
+  context_length?: number;
 }
 
 export interface AiStatus {
   configured: boolean;
   connected?: boolean;
+  provider?: 'openai' | 'ollama' | null;
   host?: string;
   default_model?: string;
   text_model?: string;
