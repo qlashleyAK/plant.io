@@ -20,7 +20,15 @@
         "type": "inject",
         "z": "pio_discovery_tab",
         "name": "On startup + every 5min",
-        "props": [{ "p": "payload" }, { "p": "topic", "vt": "str" }],
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
         "repeat": "300",
         "crontab": "",
         "once": true,
@@ -30,14 +38,18 @@
         "payloadType": "date",
         "x": 200,
         "y": 100,
-        "wires": [["pio_discovery_func"]]
+        "wires": [
+            [
+                "pio_discovery_func"
+            ]
+        ]
     },
     {
         "id": "pio_discovery_func",
         "type": "function",
         "z": "pio_discovery_tab",
         "name": "Publish discovery messages",
-        "func": "const sensors = [\n  {\n    id: 'light_sensor',\n    name: 'Tent Light',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'lux',\n    icon: 'sun',\n    topic: 'airoponic/telemetry/light_sensor/level_lux',\n    gauge: { min: 0, max: 18000, segments: [{from:0,color:'#22c55e'},{from:6000,color:'#eab308'},{from:10000,color:'#ef4444'}] }\n  },\n  {\n    id: 'temp_sensor',\n    name: 'Tent Temperature',\n    type: 'sensor',\n    data_type: 'number',\n    unit: '°C',\n    icon: 'thermometer',\n    topic: 'airoponic/telemetry/temp_sensor/temp_c',\n    gauge: { min: 0, max: 40, segments: [{from:0,color:'#3b82f6'},{from:20,color:'#22c55e'},{from:25,color:'#eab308'},{from:30,color:'#ef4444'}] }\n  },\n  {\n    id: 'hygro_sensor',\n    name: 'Tent Humidity',\n    type: 'sensor',\n    data_type: 'number',\n    unit: '%',\n    icon: 'droplets',\n    topic: 'airoponic/telemetry/hygro_sensor/hum_percent',\n    gauge: { min: 0, max: 100, segments: [{from:0,color:'#22c55e'},{from:80,color:'#eab308'},{from:95,color:'#ef4444'}] }\n  },\n  {\n    id: 'rtd_sensor',\n    name: 'Supply Tank Temp',\n    type: 'sensor',\n    data_type: 'number',\n    unit: '°C',\n    icon: 'thermometer',\n    topic: 'airoponic/telemetry/rtd_sensor/temp_c',\n    gauge: { min: 0, max: 40, segments: [{from:0,color:'#3b82f6'},{from:18,color:'#22c55e'},{from:24,color:'#eab308'},{from:28,color:'#ef4444'}] }\n  },\n  {\n    id: 'ph_sensor',\n    name: 'Supply Tank pH',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'pH',\n    icon: 'flask-conical',\n    topic: 'airoponic/telemetry/ph_sensor/ph',\n    gauge: { min: 4, max: 10, segments: [{from:4,color:'#ef4444'},{from:5.5,color:'#eab308'},{from:6,color:'#22c55e'},{from:7.5,color:'#eab308'},{from:8,color:'#ef4444'}] }\n  },\n  {\n    id: 'circuit_pressure',\n    name: 'Circuit Pressure',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'psi',\n    icon: 'gauge',\n    topic: 'airoponic/telemetry/circuit_pressure_sensor/pressure_psi',\n    gauge: { min: 0, max: 100, segments: [{from:0,color:'#22c55e'},{from:65,color:'#eab308'},{from:75,color:'#ef4444'}] }\n  },\n  {\n    id: 'supply_tank_level',\n    name: 'Supply Tank Level',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'mm',\n    icon: 'waves',\n    topic: 'airoponic/telemetry/supply_tank/level_l',\n    gauge: { min: 0, max: 1000, segments: [{from:0,color:'#ef4444'},{from:200,color:'#eab308'},{from:400,color:'#22c55e'}] }\n  },\n  {\n    id: 'tank_return_flow',\n    name: 'Tank Return Flow',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'mL/min',\n    icon: 'arrow-down-to-line',\n    topic: 'airoponic/telemetry/tank_return/flow_ml',\n    gauge: { min: 0, max: 70, segments: [{from:0,color:'#22c55e'},{from:40,color:'#eab308'},{from:60,color:'#ef4444'}] }\n  },\n  {\n    id: 'mister1',\n    name: 'Mister #1',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'spray-can',\n    topic: 'airoponic/telemetry/mister1/state',\n    command_topic: 'airoponic/command/mister1/set'\n  },\n  {\n    id: 'mister2',\n    name: 'Mister #2',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'spray-can',\n    topic: 'airoponic/telemetry/mister2/state',\n    command_topic: 'airoponic/command/mister2/set'\n  },\n  {\n    id: 'small_air_pump',\n    name: 'Small Aeration Pump',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'wind',\n    topic: 'airoponic/telemetry/small_air_pump/state',\n    command_topic: 'airoponic/command/small_air_pump/set'\n  },\n  {\n    id: 'large_air_pump',\n    name: 'Big Aeration Pump',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'wind',\n    topic: 'airoponic/telemetry/large_air_pump/state',\n    command_topic: 'airoponic/command/large_air_pump/set'\n  },\n  {\n    id: 'recovery_pump',\n    name: 'Recovery Pump',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'rotate-ccw',\n    topic: 'airoponic/telemetry/recovery_pump/state',\n    command_topic: 'airoponic/command/recovery_pump/set'\n  }\n];\n\nfor (const s of sensors) {\n  node.send({\n    topic: `pio/discovery/${s.id}`,\n    payload: JSON.stringify(s),\n    retain: true\n  });\n}\n\nreturn null;",
+        "func": "// Auto-discovery metadata for plant.io dashboard and API.\n// Note: supply_tank_level publishes computed fluid depth in mm\n// (SUPPLY_TANK_HEIGHT_MM - ultrasonic distance, default height 1000 mm).\nconst sensors = [\n  {\n    id: 'light_sensor',\n    name: 'Tent Light',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'lux',\n    icon: 'sun',\n    topic: 'airoponic/telemetry/light_sensor/level_lux',\n    gauge: { min: 0, max: 18000, segments: [{from:0,color:'#22c55e'},{from:6000,color:'#eab308'},{from:10000,color:'#ef4444'}] }\n  },\n  {\n    id: 'temp_sensor',\n    name: 'Tent Temperature',\n    type: 'sensor',\n    data_type: 'number',\n    unit: '°C',\n    icon: 'thermometer',\n    topic: 'airoponic/telemetry/temp_sensor/temp_c',\n    gauge: { min: 0, max: 40, segments: [{from:0,color:'#3b82f6'},{from:20,color:'#22c55e'},{from:25,color:'#eab308'},{from:30,color:'#ef4444'}] }\n  },\n  {\n    id: 'hygro_sensor',\n    name: 'Tent Humidity',\n    type: 'sensor',\n    data_type: 'number',\n    unit: '%',\n    icon: 'droplets',\n    topic: 'airoponic/telemetry/hygro_sensor/hum_percent',\n    gauge: { min: 0, max: 100, segments: [{from:0,color:'#22c55e'},{from:80,color:'#eab308'},{from:95,color:'#ef4444'}] }\n  },\n  {\n    id: 'rtd_sensor',\n    name: 'Supply Tank Temp',\n    type: 'sensor',\n    data_type: 'number',\n    unit: '°C',\n    icon: 'thermometer',\n    topic: 'airoponic/telemetry/rtd_sensor/temp_c',\n    gauge: { min: 0, max: 40, segments: [{from:0,color:'#3b82f6'},{from:18,color:'#22c55e'},{from:24,color:'#eab308'},{from:28,color:'#ef4444'}] }\n  },\n  {\n    id: 'ph_sensor',\n    name: 'Supply Tank pH',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'pH',\n    icon: 'flask-conical',\n    topic: 'airoponic/telemetry/ph_sensor/ph',\n    gauge: { min: 4, max: 10, segments: [{from:4,color:'#ef4444'},{from:5.5,color:'#eab308'},{from:6,color:'#22c55e'},{from:7.5,color:'#eab308'},{from:8,color:'#ef4444'}] }\n  },\n  {\n    id: 'circuit_pressure',\n    name: 'Circuit Pressure',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'psi',\n    icon: 'gauge',\n    topic: 'airoponic/telemetry/circuit_pressure_sensor/pressure_psi',\n    gauge: { min: 0, max: 200, segments: [{from:0,color:'#22c55e'},{from:100,color:'#eab308'},{from:150,color:'#ef4444'}] }\n  },\n  {\n    id: 'supply_tank_level',\n    name: 'Supply Tank Level',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'mm',\n    icon: 'waves',\n    topic: 'airoponic/telemetry/supply_tank/level_l',\n    gauge: { min: 0, max: 1000, segments: [{from:0,color:'#ef4444'},{from:200,color:'#eab308'},{from:400,color:'#22c55e'}] }\n  },\n  {\n    id: 'tank_return_flow',\n    name: 'Tank Return Flow',\n    type: 'sensor',\n    data_type: 'number',\n    unit: 'mL/min',\n    icon: 'arrow-down-to-line',\n    topic: 'airoponic/telemetry/tank_return/flow_ml',\n    gauge: { min: 0, max: 70, segments: [{from:0,color:'#22c55e'},{from:40,color:'#eab308'},{from:60,color:'#ef4444'}] }\n  },\n  {\n    id: 'mister1',\n    name: 'Mister #1',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'spray-can',\n    topic: 'airoponic/telemetry/mister1/state',\n    command_topic: 'airoponic/command/mister1/set'\n  },\n  {\n    id: 'mister2',\n    name: 'Mister #2',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'spray-can',\n    topic: 'airoponic/telemetry/mister2/state',\n    command_topic: 'airoponic/command/mister2/set'\n  },\n  {\n    id: 'small_air_pump',\n    name: 'Small Aeration Pump',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'wind',\n    topic: 'airoponic/telemetry/small_air_pump/state',\n    command_topic: 'airoponic/command/small_air_pump/set'\n  },\n  {\n    id: 'large_air_pump',\n    name: 'Big Aeration Pump',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'wind',\n    topic: 'airoponic/telemetry/large_air_pump/state',\n    command_topic: 'airoponic/command/large_air_pump/set'\n  },\n  {\n    id: 'recovery_pump',\n    name: 'Recovery Pump',\n    type: 'actuator',\n    data_type: 'binary',\n    unit: '',\n    icon: 'rotate-ccw',\n    topic: 'airoponic/telemetry/recovery_pump/state',\n    command_topic: 'airoponic/command/recovery_pump/set'\n  }\n];\n\nfor (const s of sensors) {\n  node.send({\n    topic: `pio/discovery/${s.id}`,\n    payload: JSON.stringify(s),\n    retain: true\n  });\n}\n\nreturn null;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -46,7 +58,11 @@
         "libs": [],
         "x": 520,
         "y": 100,
-        "wires": [["pio_discovery_mqtt"]]
+        "wires": [
+            [
+                "pio_discovery_mqtt"
+            ]
+        ]
     },
     {
         "id": "pio_discovery_mqtt",
@@ -72,8 +88,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Mister #1 ON",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -84,7 +105,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 80,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "e6722ed4a1097ca5",
@@ -92,8 +117,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Mister #1 OFF",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -104,7 +134,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 120,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "c104e63a313d5087",
@@ -112,8 +146,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Mister #2 ON",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -124,7 +163,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 180,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "09d4ad41ff3ac606",
@@ -132,8 +175,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Mister #2 OFF",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -144,7 +192,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 220,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "02ba89e18cd39a81",
@@ -152,8 +204,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Small Air ON",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -164,7 +221,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 280,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "a0090b269cb61fd6",
@@ -172,8 +233,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Small Air OFF",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -184,7 +250,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 320,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "d0d9285f37c88907",
@@ -192,8 +262,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Big Air ON",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -204,7 +279,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 380,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "ab156f52630070e7",
@@ -212,8 +291,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Big Air OFF",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -224,7 +308,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 420,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "dc23f382546ac3a1",
@@ -232,8 +320,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Recovery ON",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -244,7 +337,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 480,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "af0c9b60a41f7d93",
@@ -252,8 +349,13 @@
         "z": "3f5a498f18f2619a",
         "name": "Recovery OFF",
         "props": [
-            { "p": "topic", "vt": "str" },
-            { "p": "payload" }
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
         ],
         "repeat": "",
         "crontab": "",
@@ -264,7 +366,11 @@
         "payloadType": "str",
         "x": 225,
         "y": 520,
-        "wires": [["pio_aero_cmd_mqtt"]]
+        "wires": [
+            [
+                "pio_aero_cmd_mqtt"
+            ]
+        ]
     },
     {
         "id": "pio_aero_cmd_mqtt",
@@ -290,7 +396,7 @@
         "z": "3f5a498f18f2619a",
         "name": "",
         "channel": 0,
-        "deviceSerialNumber": "751174",
+        "deviceSerialNumber": -1,
         "hubPort": "4",
         "debug": false,
         "dataInterval": "250",
@@ -299,25 +405,31 @@
         "openTimeout": "5000",
         "x": 495,
         "y": 738,
-        "wires": [["826989ac5dc0a732"]]
+        "wires": [
+            [
+                "826989ac5dc0a732"
+            ]
+        ]
     },
     {
         "id": "826989ac5dc0a732",
-        "type": "change",
+        "type": "function",
         "z": "3f5a498f18f2619a",
-        "name": "extract distance",
-        "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.distance", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/supply_tank/level_l", "tot": "str" }
-        ],
-        "action": "",
-        "property": "",
-        "from": "",
-        "to": "",
-        "reg": false,
-        "x": 865,
+        "name": "distance to fluid depth (mm)",
+        "func": "// Converts top-mounted ultrasonic distance (mm) to fluid depth (mm) so\n// higher values = fuller tank, matching gauge bands (0..200 red, 200..400 yellow, 400..1000 green).\n// Configure SUPPLY_TANK_HEIGHT_MM env var to match sensor-to-bottom distance (default 1000 mm).\nconst raw = msg.payload && msg.payload.distance !== undefined ? Number(msg.payload.distance) : NaN;\nif (!Number.isFinite(raw)) {\n  node.warn('Invalid ultrasonic distance reading: ' + JSON.stringify(msg.payload));\n  return null;\n}\nconst tankHeightMm = Number(env.get('SUPPLY_TANK_HEIGHT_MM')) || 1000;\nconst depthMm = Math.round(Math.max(0, Math.min(tankHeightMm, tankHeightMm - raw)));\nmsg.payload = depthMm;\nmsg.topic = 'airoponic/telemetry/supply_tank/level_l';\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 840,
         "y": 638,
-        "wires": [["d49be92498fb094e"]]
+        "wires": [
+            [
+                "d49be92498fb094e"
+            ]
+        ]
     },
     {
         "id": "d49be92498fb094e",
@@ -333,7 +445,11 @@
         "topi": "topic",
         "x": 1045,
         "y": 618,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
     },
     {
         "id": "f207f2099c8f25d6",
@@ -341,7 +457,7 @@
         "z": "3f5a498f18f2619a",
         "name": "",
         "channel": 0,
-        "deviceSerialNumber": "751174",
+        "deviceSerialNumber": -1,
         "debug": false,
         "dataInterval": "250",
         "hubPort": 0,
@@ -349,7 +465,11 @@
         "openTimeout": "5000",
         "x": 505,
         "y": 798,
-        "wires": [["e7751e893a0946af"]]
+        "wires": [
+            [
+                "e7751e893a0946af"
+            ]
+        ]
     },
     {
         "id": "e7751e893a0946af",
@@ -357,8 +477,20 @@
         "z": "3f5a498f18f2619a",
         "name": "extract lux",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.illuminance", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/light_sensor/level_lux", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.illuminance",
+                "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/light_sensor/level_lux",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -367,7 +499,11 @@
         "reg": false,
         "x": 1025,
         "y": 698,
-        "wires": [["920ad83b49eea99b"]]
+        "wires": [
+            [
+                "920ad83b49eea99b"
+            ]
+        ]
     },
     {
         "id": "920ad83b49eea99b",
@@ -383,7 +519,11 @@
         "topi": "topic",
         "x": 1205,
         "y": 738,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
     },
     {
         "id": "0b05e8e5ad7b5e28",
@@ -391,7 +531,7 @@
         "z": "3f5a498f18f2619a",
         "name": "",
         "channel": 0,
-        "deviceSerialNumber": "751174",
+        "deviceSerialNumber": -1,
         "hubPort": "3",
         "debug": false,
         "dataInterval": "1000",
@@ -402,7 +542,11 @@
         "openTimeout": "5000",
         "x": 325,
         "y": 838,
-        "wires": [["780934141048ca28"]]
+        "wires": [
+            [
+                "780934141048ca28"
+            ]
+        ]
     },
     {
         "id": "780934141048ca28",
@@ -410,8 +554,20 @@
         "z": "3f5a498f18f2619a",
         "name": "extract temp",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.temperature", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/temp_sensor/temp_c", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.temperature",
+                "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/temp_sensor/temp_c",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -420,7 +576,11 @@
         "reg": false,
         "x": 925,
         "y": 798,
-        "wires": [["ead1fd36f53030f6"]]
+        "wires": [
+            [
+                "ead1fd36f53030f6"
+            ]
+        ]
     },
     {
         "id": "ead1fd36f53030f6",
@@ -436,7 +596,11 @@
         "topi": "topic",
         "x": 1105,
         "y": 818,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
     },
     {
         "id": "cfc82f939404082a",
@@ -444,7 +608,7 @@
         "z": "3f5a498f18f2619a",
         "name": "",
         "channel": 0,
-        "deviceSerialNumber": "751174",
+        "deviceSerialNumber": -1,
         "debug": false,
         "dataInterval": "1000",
         "hubPort": "3",
@@ -452,7 +616,11 @@
         "openTimeout": "5000",
         "x": 295,
         "y": 898,
-        "wires": [["2eb8295cce35abe8"]]
+        "wires": [
+            [
+                "2eb8295cce35abe8"
+            ]
+        ]
     },
     {
         "id": "2eb8295cce35abe8",
@@ -460,8 +628,20 @@
         "z": "3f5a498f18f2619a",
         "name": "extract humidity",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.humidity", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/hygro_sensor/hum_percent", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.humidity",
+                "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/hygro_sensor/hum_percent",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -470,7 +650,11 @@
         "reg": false,
         "x": 945,
         "y": 918,
-        "wires": [["d49f905cfc230a25"]]
+        "wires": [
+            [
+                "d49f905cfc230a25"
+            ]
+        ]
     },
     {
         "id": "d49f905cfc230a25",
@@ -486,7 +670,11 @@
         "topi": "topic",
         "x": 1125,
         "y": 918,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
     },
     {
         "id": "bece0e3fe03dcc94",
@@ -494,9 +682,9 @@
         "z": "3f5a498f18f2619a",
         "name": "RTD",
         "channel": 0,
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "hubPort": "2",
-        "debug": true,
+        "debug": false,
         "dataInterval": "1000",
         "temperatureChangeTrigger": 0,
         "RTDWireSetup": "2",
@@ -505,7 +693,11 @@
         "openTimeout": "5000",
         "x": 355,
         "y": 1038,
-        "wires": [["2ad697a0e9a9b526"]]
+        "wires": [
+            [
+                "2ad697a0e9a9b526"
+            ]
+        ]
     },
     {
         "id": "2ad697a0e9a9b526",
@@ -513,8 +705,20 @@
         "z": "3f5a498f18f2619a",
         "name": "extract RTD temp",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.temperature", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/rtd_sensor/temp_c", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.temperature",
+                "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/rtd_sensor/temp_c",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -523,7 +727,11 @@
         "reg": false,
         "x": 745,
         "y": 998,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_rbe_rtd"
+            ]
+        ]
     },
     {
         "id": "b95dcd8253d38536",
@@ -531,7 +739,7 @@
         "z": "3f5a498f18f2619a",
         "name": "",
         "channel": 0,
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "debug": false,
         "dataInterval": "250",
         "hubPort": "3",
@@ -540,7 +748,11 @@
         "openTimeout": "5000",
         "x": 435,
         "y": 1138,
-        "wires": [["5ef3b6d80907137a"]]
+        "wires": [
+            [
+                "5ef3b6d80907137a"
+            ]
+        ]
     },
     {
         "id": "5ef3b6d80907137a",
@@ -548,8 +760,20 @@
         "z": "3f5a498f18f2619a",
         "name": "extract pH",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.PH", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/ph_sensor/ph", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.PH",
+                "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/ph_sensor/ph",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -558,7 +782,11 @@
         "reg": false,
         "x": 905,
         "y": 1058,
-        "wires": [["3159f06c2d50a037"]]
+        "wires": [
+            [
+                "3159f06c2d50a037"
+            ]
+        ]
     },
     {
         "id": "3159f06c2d50a037",
@@ -574,7 +802,11 @@
         "topi": "topic",
         "x": 1065,
         "y": 1038,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
     },
     {
         "id": "a7577310db520909",
@@ -582,7 +814,7 @@
         "z": "3f5a498f18f2619a",
         "name": "Tank Return Flow",
         "channel": 0,
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": "1",
         "debug": false,
@@ -594,7 +826,11 @@
         "openTimeout": "5000",
         "x": 475,
         "y": 1238,
-        "wires": [["17790dcaee42b25d"]]
+        "wires": [
+            [
+                "17790dcaee42b25d"
+            ]
+        ]
     },
     {
         "id": "17790dcaee42b25d",
@@ -602,7 +838,13 @@
         "z": "3f5a498f18f2619a",
         "name": "extract voltage",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.voltage", "tot": "msg" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.voltage",
+                "tot": "msg"
+            }
         ],
         "action": "",
         "property": "",
@@ -611,7 +853,11 @@
         "reg": false,
         "x": 645,
         "y": 1278,
-        "wires": [["f7ce106fe21b3c9e"]]
+        "wires": [
+            [
+                "f7ce106fe21b3c9e"
+            ]
+        ]
     },
     {
         "id": "f7ce106fe21b3c9e",
@@ -621,13 +867,17 @@
         "maxin": "4.8",
         "minout": "6",
         "maxout": "0",
-        "action": "scale",
+        "action": "clamp",
         "round": false,
         "property": "payload",
         "name": "voltage to flow",
         "x": 885,
         "y": 1278,
-        "wires": [["0448397743cc2af7"]]
+        "wires": [
+            [
+                "0448397743cc2af7"
+            ]
+        ]
     },
     {
         "id": "0448397743cc2af7",
@@ -635,8 +885,20 @@
         "z": "3f5a498f18f2619a",
         "name": "to mL/min",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "$round(msg.payload * 10, 2)", "tot": "jsonata" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/tank_return/flow_ml", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "$round(msg.payload * 10, 2)",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/tank_return/flow_ml",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -645,7 +907,11 @@
         "reg": false,
         "x": 1065,
         "y": 1278,
-        "wires": [["d24f1997e119f9bd"]]
+        "wires": [
+            [
+                "d24f1997e119f9bd"
+            ]
+        ]
     },
     {
         "id": "d24f1997e119f9bd",
@@ -657,10 +923,14 @@
         "count": "10",
         "round": "3",
         "mult": "single",
-        "reduce": false,
+        "reduce": true,
         "x": 1225,
         "y": 1278,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_rbe_flow"
+            ]
+        ]
     },
     {
         "id": "cf52a37d976d558f",
@@ -668,7 +938,7 @@
         "z": "3f5a498f18f2619a",
         "name": "Pressure",
         "channel": "1",
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": "1",
         "debug": false,
@@ -680,7 +950,11 @@
         "openTimeout": "5000",
         "x": 475,
         "y": 1338,
-        "wires": [["4897ee3d1876f867"]]
+        "wires": [
+            [
+                "4897ee3d1876f867"
+            ]
+        ]
     },
     {
         "id": "4897ee3d1876f867",
@@ -688,8 +962,20 @@
         "z": "3f5a498f18f2619a",
         "name": "extract voltage",
         "rules": [
-            { "t": "set", "p": "payload", "pt": "msg", "to": "payload.voltage", "tot": "msg" },
-            { "t": "set", "p": "topic", "pt": "msg", "to": "airoponic/telemetry/circuit_pressure_sensor/pressure_psi", "tot": "str" }
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.voltage",
+                "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "topic",
+                "pt": "msg",
+                "to": "airoponic/telemetry/circuit_pressure_sensor/pressure_psi",
+                "tot": "str"
+            }
         ],
         "action": "",
         "property": "",
@@ -698,7 +984,11 @@
         "reg": false,
         "x": 745,
         "y": 1338,
-        "wires": [["ec4290001e7a6fbe"]]
+        "wires": [
+            [
+                "ec4290001e7a6fbe"
+            ]
+        ]
     },
     {
         "id": "ec4290001e7a6fbe",
@@ -708,13 +998,77 @@
         "maxin": "4.5",
         "minout": "0",
         "maxout": "200",
-        "action": "scale",
+        "action": "clamp",
         "round": true,
         "property": "payload",
         "name": "voltage to PSI",
         "x": 985,
         "y": 1338,
-        "wires": [["pio_telemetry_mqtt"]]
+        "wires": [
+            [
+                "pio_rbe_pressure"
+            ]
+        ]
+    },
+    {
+        "id": "pio_rbe_rtd",
+        "type": "rbe",
+        "z": "3f5a498f18f2619a",
+        "name": "RTD deadband (0.2°C)",
+        "func": "deadbandEq",
+        "gap": "0.2",
+        "start": "",
+        "inout": "in",
+        "septopics": true,
+        "property": "payload",
+        "topi": "topic",
+        "x": 1020,
+        "y": 998,
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
+    },
+    {
+        "id": "pio_rbe_flow",
+        "type": "rbe",
+        "z": "3f5a498f18f2619a",
+        "name": "Flow deadband (0.5 mL/min)",
+        "func": "deadbandEq",
+        "gap": "0.5",
+        "start": "",
+        "inout": "in",
+        "septopics": true,
+        "property": "payload",
+        "topi": "topic",
+        "x": 1410,
+        "y": 1278,
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
+    },
+    {
+        "id": "pio_rbe_pressure",
+        "type": "rbe",
+        "z": "3f5a498f18f2619a",
+        "name": "Pressure deadband (1 PSI)",
+        "func": "deadbandEq",
+        "gap": "1",
+        "start": "",
+        "inout": "in",
+        "septopics": true,
+        "property": "payload",
+        "topi": "topic",
+        "x": 1240,
+        "y": 1338,
+        "wires": [
+            [
+                "pio_telemetry_mqtt"
+            ]
+        ]
     },
     {
         "id": "pio_telemetry_mqtt",
@@ -722,8 +1076,8 @@
         "z": "3f5a498f18f2619a",
         "name": "plant.io MQTT Telemetry",
         "topic": "",
-        "qos": "",
-        "retain": "",
+        "qos": "1",
+        "retain": "true",
         "respTopic": "",
         "contentType": "",
         "userProps": "",
@@ -757,15 +1111,19 @@
         "inputs": 0,
         "x": 180,
         "y": 120,
-        "wires": [["pio_command_router"]]
+        "wires": [
+            [
+                "pio_command_router"
+            ]
+        ]
     },
     {
         "id": "pio_command_router",
         "type": "function",
         "z": "pio_command_tab",
         "name": "Route Command",
-        "func": "const topic = msg.topic;\nconst parts = topic.split('/');\nconst actuatorId = parts[2];\nconst state = String(msg.payload).toUpperCase() === 'ON';\n\nmsg.topic = 'setState';\nmsg.payload = { state: state };\nmsg.actuatorId = actuatorId;\n\nconst teleTopic = `airoponic/telemetry/${actuatorId}/state`;\nconst teleMsg = { topic: teleTopic, payload: state ? 'ON' : 'OFF' };\n\nswitch(actuatorId) {\n  case 'mister1':     return [msg, null, null, null, null, teleMsg];\n  case 'mister2':     return [null, msg, null, null, null, teleMsg];\n  case 'small_air_pump': return [null, null, msg, null, null, teleMsg];\n  case 'large_air_pump': return [null, null, null, msg, null, teleMsg];\n  case 'recovery_pump':  return [null, null, null, null, msg, teleMsg];\n  default:\n    node.warn('Unknown actuator: ' + actuatorId);\n    return [null, null, null, null, null, null];\n}",
-        "outputs": 6,
+        "func": "// Strict topic & payload validation for hardware safety.\n// Rejects malformed topics or invalid payloads instead of silently toggling relays.\nconst topic = typeof msg.topic === 'string' ? msg.topic : '';\nconst parts = topic.split('/');\nif (parts.length !== 4 || parts[0] !== 'airoponic' || parts[1] !== 'command' || parts[3] !== 'set') {\n  node.warn('Rejected malformed command topic: ' + topic);\n  return null;\n}\n\nconst actuatorId = parts[2];\nconst normalized = String(msg.payload ?? '').trim().toUpperCase();\nif (normalized !== 'ON' && normalized !== 'OFF') {\n  node.warn(`Rejected invalid command payload for ${actuatorId}: ${JSON.stringify(msg.payload)}`);\n  return null;\n}\n\nconst state = normalized === 'ON';\nconst hwMsg = {\n  topic: 'setState',\n  payload: { state },\n  actuatorId,\n  desiredState: normalized\n};\n\nswitch (actuatorId) {\n  case 'mister1':        return [hwMsg, null, null, null, null];\n  case 'mister2':        return [null, hwMsg, null, null, null];\n  case 'small_air_pump': return [null, null, hwMsg, null, null];\n  case 'large_air_pump': return [null, null, null, hwMsg, null];\n  case 'recovery_pump':  return [null, null, null, null, hwMsg];\n  default:\n    node.warn('Unknown actuator: ' + actuatorId);\n    return null;\n}",
+        "outputs": 5,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -774,12 +1132,23 @@
         "x": 430,
         "y": 120,
         "wires": [
-            ["pio_cmd_mister1"],
-            ["pio_cmd_mister2"],
-            ["pio_cmd_small_air"],
-            ["pio_cmd_large_air"],
-            ["pio_cmd_recovery"],
-            ["pio_cmd_telemetry_out"]
+            [
+                "pio_cmd_mister1",
+                "pio_mister1_watchdog_prep"
+            ],
+            [
+                "pio_cmd_mister2",
+                "pio_mister2_watchdog_prep"
+            ],
+            [
+                "pio_cmd_small_air"
+            ],
+            [
+                "pio_cmd_large_air"
+            ],
+            [
+                "pio_cmd_recovery"
+            ]
         ]
     },
     {
@@ -788,7 +1157,7 @@
         "z": "pio_command_tab",
         "name": "Mister #1 (cmd)",
         "channel": "2",
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": 0,
         "debug": false,
@@ -797,7 +1166,11 @@
         "openTimeout": "5000",
         "x": 720,
         "y": 40,
-        "wires": [[]]
+        "wires": [
+            [
+                "pio_cmd_confirm_telemetry"
+            ]
+        ]
     },
     {
         "id": "pio_cmd_mister2",
@@ -805,7 +1178,7 @@
         "z": "pio_command_tab",
         "name": "Mister #2 (cmd)",
         "channel": "3",
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": 0,
         "debug": false,
@@ -814,7 +1187,11 @@
         "openTimeout": "5000",
         "x": 720,
         "y": 90,
-        "wires": [[]]
+        "wires": [
+            [
+                "pio_cmd_confirm_telemetry"
+            ]
+        ]
     },
     {
         "id": "pio_cmd_small_air",
@@ -822,7 +1199,7 @@
         "z": "pio_command_tab",
         "name": "Small Aeration (cmd)",
         "channel": "1",
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": 0,
         "debug": false,
@@ -831,7 +1208,11 @@
         "openTimeout": "5000",
         "x": 740,
         "y": 140,
-        "wires": [[]]
+        "wires": [
+            [
+                "pio_cmd_confirm_telemetry"
+            ]
+        ]
     },
     {
         "id": "pio_cmd_large_air",
@@ -839,7 +1220,7 @@
         "z": "pio_command_tab",
         "name": "Big Aeration (cmd)",
         "channel": "0",
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": 0,
         "debug": false,
@@ -848,7 +1229,11 @@
         "openTimeout": "5000",
         "x": 730,
         "y": 190,
-        "wires": [[]]
+        "wires": [
+            [
+                "pio_cmd_confirm_telemetry"
+            ]
+        ]
     },
     {
         "id": "pio_cmd_recovery",
@@ -856,7 +1241,7 @@
         "z": "pio_command_tab",
         "name": "Recovery Pump (cmd)",
         "channel": "1",
-        "deviceSerialNumber": "625449",
+        "deviceSerialNumber": -1,
         "isHubPortDevice": false,
         "hubPort": "4",
         "debug": false,
@@ -865,13 +1250,204 @@
         "openTimeout": "5000",
         "x": 740,
         "y": 240,
-        "wires": [[]]
+        "wires": [
+            [
+                "pio_cmd_confirm_telemetry"
+            ]
+        ]
     },
     {
         "id": "pio_cmd_telemetry_out",
         "type": "mqtt out",
         "z": "pio_command_tab",
         "name": "Telemetry Feedback",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "pio_mqtt_broker",
+        "x": 1280,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "pio_cmd_confirm_telemetry",
+        "type": "function",
+        "z": "pio_command_tab",
+        "name": "Confirmed Telemetry",
+        "func": "// Publishes retained actuator telemetry ONLY after Phidget22 output executes without error.\nconst actuatorId = msg.actuatorId;\nif (!actuatorId) {\n  return null;\n}\n\nlet stateStr = msg.desiredState;\nif (msg.payload && typeof msg.payload.state === 'boolean') {\n  stateStr = msg.payload.state ? 'ON' : 'OFF';\n} else if (typeof msg.payload === 'boolean') {\n  stateStr = msg.payload ? 'ON' : 'OFF';\n}\n\nif (stateStr !== 'ON' && stateStr !== 'OFF') {\n  node.warn(`Unable to determine confirmed state for ${actuatorId}`);\n  return null;\n}\n\nreturn {\n  topic: `airoponic/telemetry/${actuatorId}/state`,\n  payload: stateStr,\n  retain: true,\n  qos: 1\n};",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1020,
+        "y": 140,
+        "wires": [
+            [
+                "pio_cmd_telemetry_out"
+            ]
+        ]
+    },
+    {
+        "id": "pio_cmd_error_catch",
+        "type": "catch",
+        "z": "pio_command_tab",
+        "name": "Catch Phidget Output Errors",
+        "scope": [
+            "pio_cmd_mister1",
+            "pio_cmd_mister2",
+            "pio_cmd_small_air",
+            "pio_cmd_large_air",
+            "pio_cmd_recovery"
+        ],
+        "uncaught": false,
+        "x": 200,
+        "y": 340,
+        "wires": [
+            [
+                "pio_cmd_error_logger"
+            ]
+        ]
+    },
+    {
+        "id": "pio_cmd_error_logger",
+        "type": "function",
+        "z": "pio_command_tab",
+        "name": "Log Hardware Error",
+        "func": "const src = msg.error && msg.error.source ? msg.error.source.name : 'unknown-actuator';\nconst detail = msg.error ? msg.error.message : 'unknown error';\nnode.error(`Actuator hardware failure on ${src} (${msg.actuatorId || 'n/a'}): ${detail}`, msg);\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 340,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "pio_mister1_watchdog_prep",
+        "type": "function",
+        "z": "pio_command_tab",
+        "name": "Mister #1 Watchdog Arm/Reset",
+        "func": "if (msg.payload && msg.payload.state === true) {\n  return {\n    topic: 'airoponic/command/mister1/set',\n    actuatorId: 'mister1',\n    payload: 'ARM'\n  };\n}\nreturn { reset: true };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 440,
+        "wires": [
+            [
+                "pio_mister1_watchdog"
+            ]
+        ]
+    },
+    {
+        "id": "pio_mister1_watchdog",
+        "type": "trigger",
+        "z": "pio_command_tab",
+        "name": "Mister #1 120s Max-ON Failsafe",
+        "op1": "",
+        "op2": "OFF",
+        "op1type": "nul",
+        "op2type": "str",
+        "duration": "120",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "s",
+        "reset": "",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 780,
+        "y": 440,
+        "wires": [
+            [
+                "pio_watchdog_log"
+            ]
+        ]
+    },
+    {
+        "id": "pio_mister2_watchdog_prep",
+        "type": "function",
+        "z": "pio_command_tab",
+        "name": "Mister #2 Watchdog Arm/Reset",
+        "func": "if (msg.payload && msg.payload.state === true) {\n  return {\n    topic: 'airoponic/command/mister2/set',\n    actuatorId: 'mister2',\n    payload: 'ARM'\n  };\n}\nreturn { reset: true };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 500,
+        "wires": [
+            [
+                "pio_mister2_watchdog"
+            ]
+        ]
+    },
+    {
+        "id": "pio_mister2_watchdog",
+        "type": "trigger",
+        "z": "pio_command_tab",
+        "name": "Mister #2 120s Max-ON Failsafe",
+        "op1": "",
+        "op2": "OFF",
+        "op1type": "nul",
+        "op2type": "str",
+        "duration": "120",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "s",
+        "reset": "",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 780,
+        "y": 500,
+        "wires": [
+            [
+                "pio_watchdog_log"
+            ]
+        ]
+    },
+    {
+        "id": "pio_watchdog_log",
+        "type": "function",
+        "z": "pio_command_tab",
+        "name": "Log Watchdog Shutoff",
+        "func": "node.warn(`SAFETY WATCHDOG: Auto-shutoff triggered for ${msg.actuatorId || msg.topic} after 120s continuous ON`);\nreturn {\n  topic: msg.topic,\n  payload: 'OFF'\n};",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 470,
+        "wires": [
+            [
+                "pio_watchdog_mqtt_out"
+            ]
+        ]
+    },
+    {
+        "id": "pio_watchdog_mqtt_out",
+        "type": "mqtt out",
+        "z": "pio_command_tab",
+        "name": "Watchdog OFF Command",
         "topic": "",
         "qos": "1",
         "retain": "",
@@ -881,8 +1457,18 @@
         "correl": "",
         "expiry": "",
         "broker": "pio_mqtt_broker",
-        "x": 720,
-        "y": 300,
+        "x": 1300,
+        "y": 470,
+        "wires": []
+    },
+    {
+        "id": "pio_cmd_safety_note",
+        "type": "comment",
+        "z": "pio_command_tab",
+        "name": "Hardware Safety: strict validation, post-confirm telemetry, catch logging, 120s misting failsafe",
+        "info": "Commands must match airoponic/command/<actuator>/set with payload ON or OFF. Telemetry is only published after Phidget22 output confirms execution. Mister #1 and Mister #2 have an independent 120s continuous-ON auto-shutoff watchdog.",
+        "x": 420,
+        "y": 580,
         "wires": []
     },
     {

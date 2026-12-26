@@ -1,15 +1,22 @@
-FROM nodered/node-red:latest
+FROM nodered/node-red:4.0.9-22
 
-# Install Phidget and Dashboard 2.0 nodes
-RUN npm install \
-  node-red-contrib-phidget22 \
-  @flowfuse/node-red-dashboard \
-  node-red-node-smooth
-
-# tinytuya for reliable Tuya v3.5 device polling (tuyapi has ECONNRESET issues with v3.5)
+# Install Python + tinytuya for local Tuya sensor polling (e.g., 6-in-1 water quality meters)
 USER root
-RUN apk add --no-cache python3 py3-pip && \
-    pip3 install --break-system-packages tinytuya
+RUN apk add --no-cache python3 py3-pip \
+ && pip3 install --no-cache-dir --break-system-packages "tinytuya>=1.15,<2"
 USER node-red
 
-# flows.json is provided via volume mount to /data/flows.json
+# Install only the Node-RED palettes used by flows.json
+RUN npm install --no-audit --no-fund \
+    node-red-contrib-phidget22 \
+    node-red-node-smooth
+
+# Seed image with default flows; entrypoint copies into /data/flows.json on first boot
+COPY --chown=node-red:node-red flows.json /usr/src/node-red/default-flows.json
+COPY --chown=node-red:node-red entrypoint.sh /usr/src/node-red/plantio-entrypoint.sh
+
+USER root
+RUN chmod 755 /usr/src/node-red/plantio-entrypoint.sh
+USER node-red
+
+ENTRYPOINT ["/usr/src/node-red/plantio-entrypoint.sh"]

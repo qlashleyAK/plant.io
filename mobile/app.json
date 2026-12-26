@@ -9,6 +9,7 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/splash.png",
       "backgroundColor": "#0a0a0a",
       "resizeMode": "contain"
     },
@@ -18,6 +19,7 @@
     },
     "android": {
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0a0a0a"
       },
       "package": "net.plantio.mobile"
@@ -31,8 +33,7 @@
           "icon": "./assets/notification-icon.png",
           "color": "#10b981"
         }
-      ],
-      "expo-image-picker"
+      ]
     ],
     "experiments": {
       "typedRoutes": true
@@ -40,9 +41,6 @@
     "extra": {
       "router": {
         "origin": false
-      },
-      "eas": {
-        "projectId": "plantio-mobile"
       }
     }
   }

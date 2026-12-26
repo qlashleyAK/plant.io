@@ -1,0 +1,52 @@
+# plant.io Mosquitto Access Control List (example)
+#
+# Copy to `mosquitto/config/acl` and enable `acl_file /mosquitto/config/acl` +
+# `password_file /mosquitto/config/passwd` + `allow_anonymous false` in
+# `mosquitto/config/mosquitto.conf`.
+#
+# Least-privilege topic matrix:
+#   airoponic/telemetry/<sensor>/<metric>  Sensor readings & confirmed actuator state
+#   airoponic/command/<actuator>/set       Actuator control commands (API / Node-RED only)
+#   pio/discovery/<device_id>              Retained auto-discovery metadata
+#   pio/status/<service>                   Service online/offline LWT status
+#   pio/notifications                      In-app / push alert events
+#   pio/capture/trigger                    On-demand camera capture triggers
+#   pio/capture/<camera_id>                Capture completion events
+
+# Browser dashboard clients (via Nginx /mqtt WebSocket proxy) — strictly read-only.
+# Actuator commands from the UI MUST go through the authenticated REST API.
+user web
+topic read airoponic/telemetry/#
+topic read pio/discovery/#
+topic read pio/status/#
+topic read pio/notifications
+topic read pio/capture/#
+
+# plant.io Express API — ingests telemetry/discovery, issues commands & notifications
+user api
+topic read airoponic/telemetry/#
+topic read pio/discovery/#
+topic read pio/status/#
+topic read pio/capture/#
+topic write airoponic/command/#
+topic write pio/status/api
+topic write pio/notifications
+topic write pio/capture/trigger
+
+# Scheduled / triggered image capture service
+user capture
+topic read pio/capture/trigger
+topic write pio/capture/#
+topic write pio/status/capture
+
+# Node-RED hardware pipeline — publishes telemetry & discovery, consumes/tests commands
+user nodered
+topic write airoponic/telemetry/#
+topic write pio/discovery/#
+topic write pio/status/nodered
+topic readwrite airoponic/command/#
+
+# Optional: external LAN microcontroller / sensor node (uncomment & add to passwd)
+# user sensor
+# topic write airoponic/telemetry/#
+# topic write pio/discovery/#

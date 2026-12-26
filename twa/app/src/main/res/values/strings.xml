@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">plant.io</string>
-    <string name="asset_statements">
-        [{
-            \"relation\": [\"delegate_permission/common.handle_all_urls\"],
-            \"target\": {
-                \"namespace\": \"web\",
-                \"site\": \"https://plant-share-001.plantio.net\"
-            }
-        }]
-    </string>
+    <!--
+        Digital Asset Links `asset_statements` and `plantio_host` are generated
+        from the `plantioHost` Gradle property in app/build.gradle
+        (set in gradle.properties or pass -PplantioHost=your.domain.com).
+    -->
 </resources>

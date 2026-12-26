@@ -1,28 +1,82 @@
-import { useEffect, useCallback, useState } from 'react';
-import { View, ScrollView, RefreshControl, StyleSheet, Text } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  type AppStateStatus,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { useSensorStore } from '../../src/stores/sensorStore';
 import { api } from '../../src/hooks/useApi';
 import SensorGauge from '../../src/components/SensorGauge';
 import ActuatorTile from '../../src/components/ActuatorTile';
 import { colors, spacing } from '../../src/theme';
-import type { Sensor } from '../../src/types';
+
+const POLL_INTERVAL_MS = 30_000;
 
 export default function DashboardTab() {
-  const { sensors, liveValues, setSensors, connected } = useSensorStore();
+  const sensors = useSensorStore((s) => s.sensors);
+  const liveValues = useSensorStore((s) => s.liveValues);
+  const setSensors = useSensorStore((s) => s.setSensors);
+  const connected = useSensorStore((s) => s.connected);
+
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
   const loadSensors = useCallback(async () => {
     try {
       const list = await api.sensors.list();
       setSensors(list);
-    } catch {}
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load sensors');
+    }
   }, [setSensors]);
 
-  useEffect(() => {
-    loadSensors();
-    const interval = setInterval(loadSensors, 30000);
-    return () => clearInterval(interval);
-  }, [loadSensors]);
+  useFocusEffect(
+    useCallback(() => {
+      let intervalId: ReturnType<typeof setInterval> | null = null;
+
+      const startPolling = () => {
+        if (intervalId !== null) return;
+        void loadSensors();
+        intervalId = setInterval(() => {
+          void loadSensors();
+        }, POLL_INTERVAL_MS);
+      };
+
+      const stopPolling = () => {
+        if (intervalId !== null) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+      };
+
+      if (appStateRef.current === 'active') {
+        startPolling();
+      }
+
+      const subscription = AppState.addEventListener('change', (nextState) => {
+        appStateRef.current = nextState;
+        if (nextState === 'active') {
+          startPolling();
+        } else {
+          stopPolling();
+        }
+      });
+
+      return () => {
+        stopPolling();
+        subscription.remove();
+      };
+    }, [loadSensors]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -33,11 +87,26 @@ export default function DashboardTab() {
   const handleToggle = async (id: string, state: boolean) => {
     try {
       await api.sensors.command(id, state);
-    } catch {}
+      const sensor = useSensorStore.getState().sensors.get(id);
+      if (sensor?.topic) {
+        useSensorStore.getState().updateLiveValue(sensor.topic, state ? 'ON' : 'OFF');
+      }
+    } catch (err) {
+      Alert.alert(
+        'Command Failed',
+        err instanceof Error ? err.message : 'Could not toggle actuator',
+      );
+    }
   };
 
-  const sensorList = Array.from(sensors.values()).filter((s) => s.type === 'sensor');
-  const actuatorList = Array.from(sensors.values()).filter((s) => s.type === 'actuator');
+  const sensorList = useMemo(
+    () => Array.from(sensors.values()).filter((s) => s.type === 'sensor'),
+    [sensors],
+  );
+  const actuatorList = useMemo(
+    () => Array.from(sensors.values()).filter((s) => s.type === 'actuator'),
+    [sensors],
+  );
 
   return (
     <ScrollView
@@ -54,6 +123,13 @@ export default function DashboardTab() {
         </Text>
       </View>
 
+      {error && (
+        <TouchableOpacity style={styles.errorBanner} onPress={() => void loadSensors()} activeOpacity={0.8}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.errorAction}>Tap to retry</Text>
+        </TouchableOpacity>
+      )}
+
       {sensorList.length > 0 && (
         <>
           <Text style={styles.sectionTitle}>Sensors</Text>
@@ -66,6 +142,7 @@ export default function DashboardTab() {
                   sensor={s}
                   value={live?.value ?? s.last_value}
                   timestamp={live?.timestamp}
+                  lastReading={s.last_reading}
                 />
               );
             })}
@@ -83,7 +160,7 @@ export default function DashboardTab() {
                 <ActuatorTile
                   key={s.id}
                   sensor={s}
-                  value={live?.value ?? s.last_value_text}
+                  value={live?.value ?? s.last_value_text ?? s.last_value}
                   onToggle={handleToggle}
                 />
               );
@@ -92,7 +169,7 @@ export default function DashboardTab() {
         </>
       )}
 
-      {sensors.size === 0 && (
+      {sensors.size === 0 && !error && (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>No sensors discovered yet</Text>
           <Text style={styles.emptyHint}>Pull to refresh or check MQTT connection</Text>
@@ -119,6 +196,20 @@ const styles = StyleSheet.create({
   },
   dotConnected: { backgroundColor: colors.emerald },
   statusText: { color: colors.textSecondary, fontSize: 12 },
+  errorBanner: {
+    backgroundColor: '#2a1215',
+    borderColor: '#5c1f25',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: spacing.sm,
+    marginBottom: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  errorText: { color: '#fca5a5', fontSize: 13, flex: 1 },
+  errorAction: { color: colors.red, fontSize: 12, fontWeight: '600' },
   sectionTitle: {
     color: colors.text,
     fontSize: 16,
@@ -129,7 +220,8 @@ const styles = StyleSheet.create({
   gaugeGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    justifyContent: 'space-between',
+    rowGap: spacing.sm,
   },
   actuatorList: { gap: spacing.sm },
   empty: { alignItems: 'center', marginTop: spacing.xl * 3 },

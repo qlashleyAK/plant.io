@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
     "start": "node dist/index.js"
   },
   "dependencies": {
@@ -15,7 +17,7 @@
     "cors": "^2.8.5",
     "express": "^4.21.0",
     "mqtt": "^5.10.0",
-    "multer": "^1.4.5-lts.1",
+    "multer": "^2.0.2",
     "uuid": "^10.0.0",
     "web-push": "^3.6.7"
   },
@@ -23,9 +25,9 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.0",
+    "@types/express": "^4.17.21",
     "@types/multer": "^1.4.12",
-    "@types/uuid": "^10.0.0",
+    "@types/node": "^22.10.0",
     "@types/web-push": "^3.6.4",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"

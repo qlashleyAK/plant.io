@@ -1,16 +1,36 @@
+# Dependencies & build output
 node_modules/
 dist/
+coverage/
+
+# SQLite databases & local data volumes
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 data/
 mosquitto/data/
 mosquitto/log/
 nodered/data/
-minio-data/
+
+# Environment files & secrets
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+mosquitto/config/passwd
+
+# Logs
 *.log
+
+# OS & editor artifacts
 .DS_Store
+._*
+.idea/
+.vscode/
 
 # Tuya device dumps (contain local_keys / API secrets)
 devices.json

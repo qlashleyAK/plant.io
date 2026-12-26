@@ -1,10 +1,12 @@
-import { Tabs } from 'expo-router';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../src/theme';
+import { useAuthStore } from '../../src/hooks/useAuth';
 import { useMqtt } from '../../src/hooks/useMqtt';
 import { useNotifications } from '../../src/hooks/useNotifications';
 
-export default function TabLayout() {
+function AuthenticatedTabs() {
   useMqtt();
   useNotifications();
 
@@ -70,3 +72,31 @@ export default function TabLayout() {
     </Tabs>
   );
 }
+
+export default function TabLayout() {
+  const token = useAuthStore((s) => s.token);
+  const loading = useAuthStore((s) => s.loading);
+
+  if (loading) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="large" color={colors.emerald} />
+      </View>
+    );
+  }
+
+  if (!token) {
+    return <Redirect href="/login" />;
+  }
+
+  return <AuthenticatedTabs />;
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.bg,
+  },
+});

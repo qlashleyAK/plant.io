@@ -1,32 +1,28 @@
 package net.plantio.twa;
 
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
+import android.content.pm.ActivityInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.browser.customtabs.CustomTabsIntent;
 
-public class LauncherActivity extends androidx.activity.ComponentActivity {
+/**
+ * Fullscreen Trusted Web Activity launcher backed by Google's androidbrowserhelper.
+ * Launch URL is configured via the {@code plantioHost} Gradle property and injected
+ * into AndroidManifest.xml as {@code android.support.customtabs.trusted.DEFAULT_URL}.
+ */
+public class LauncherActivity extends com.google.androidbrowserhelper.trusted.LauncherActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Avoid translucent activity orientation crashes on Android 8.0 (API 26)
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        }
+    }
 
-        String url = "https://plant-share-001.plantio.net";
-        try {
-            ApplicationInfo ai = getPackageManager()
-                    .getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA);
-            if (ai.metaData != null) {
-                String override = ai.metaData.getString("defaultUrl");
-                if (override != null) url = override;
-            }
-        } catch (PackageManager.NameNotFoundException ignored) {}
-
-        CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder()
-                .setShowTitle(false)
-                .build();
-        customTabsIntent.launchUrl(this, Uri.parse(url));
-        finish();
+    @Override
+    protected Uri getLaunchingUrl() {
+        return super.getLaunchingUrl();
     }
 }

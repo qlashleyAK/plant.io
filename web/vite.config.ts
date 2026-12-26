@@ -8,7 +8,27 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': 'http://localhost:3001',
-      '/media': 'http://localhost:3001',
+      '/mqtt': {
+        target: 'http://localhost:9001',
+        ws: true,
+      },
+      '/nodered': {
+        target: 'http://localhost:1880',
+        ws: true,
+        rewrite: (path) => path.replace(/^\/nodered/, ''),
+      },
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          charts: ['recharts'],
+          mqtt: ['mqtt'],
+          icons: ['lucide-react'],
+        },
+      },
     },
   },
 });

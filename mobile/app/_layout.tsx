@@ -5,11 +5,11 @@ import { useAuthStore } from '../src/hooks/useAuth';
 import { colors } from '../src/theme';
 
 export default function RootLayout() {
-  const { loadToken } = useAuthStore();
+  const loadToken = useAuthStore((s) => s.loadToken);
 
   useEffect(() => {
-    loadToken();
-  }, []);
+    void loadToken();
+  }, [loadToken]);
 
   return (
     <>

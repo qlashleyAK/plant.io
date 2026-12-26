@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Sensor } from '../types';
 import { colors, spacing } from '../theme';
+import { parseBinaryState } from '../utils/time';
 
 interface Props {
   sensor: Sensor;
@@ -11,7 +12,9 @@ interface Props {
 }
 
 export default function ActuatorTile({ sensor, value, onToggle }: Props) {
-  const isOn = value === 'ON' || value === 1 || value === '1';
+  const binaryState = parseBinaryState(value);
+  const isOn = binaryState === 'ON';
+  const statusLabel = binaryState ?? '--';
 
   return (
     <TouchableOpacity
@@ -28,7 +31,7 @@ export default function ActuatorTile({ sensor, value, onToggle }: Props) {
         {sensor.name}
       </Text>
       <Text style={[styles.status, isOn && styles.statusOn]}>
-        {isOn ? 'ON' : 'OFF'}
+        {statusLabel}
       </Text>
     </TouchableOpacity>
   );

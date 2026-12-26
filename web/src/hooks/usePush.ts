@@ -1,87 +1,144 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from './useApi';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
-
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const raw = atob(base64);
   const array = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) array[i] = raw.charCodeAt(i);
+  for (let i = 0; i < raw.length; i++) {
+    array[i] = raw.charCodeAt(i);
+  }
   return array;
 }
 
-export function usePush() {
-  const [subscribed, setSubscribed] = useState(false);
+export interface UsePushResult {
+  supported: boolean;
+  subscribed: boolean;
+  permission: NotificationPermission;
+  loading: boolean;
+  error: string | null;
+  subscribe: () => Promise<void>;
+  unsubscribe: () => Promise<void>;
+}
+
+export function usePush(): UsePushResult {
   const [supported, setSupported] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission>('default');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const ok = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    let active = true;
+    const ok =
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window;
+
     setSupported(ok);
-    if (ok) {
-      navigator.serviceWorker.ready.then((reg) => {
-        reg.pushManager.getSubscription().then((sub) => {
-          setSubscribed(!!sub);
-        });
+    if (!ok) return;
+
+    setPermission(Notification.permission);
+
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => (reg ? reg.pushManager.getSubscription() : null))
+      .then((sub) => {
+        if (active) setSubscribed(Boolean(sub));
+      })
+      .catch(() => {
+        if (active) setSubscribed(false);
       });
-    }
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const subscribe = useCallback(async () => {
     if (!supported) return;
     setLoading(true);
+    setError(null);
+
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') {
-        setLoading(false);
+      const nextPerm = await Notification.requestPermission();
+      setPermission(nextPerm);
+      if (nextPerm !== 'granted') {
+        setError(
+          nextPerm === 'denied'
+            ? 'Notifications are blocked in browser settings.'
+            : 'Notification permission was not granted.',
+        );
         return;
       }
 
-      const res = await fetch(`${API_BASE}/push/vapid-public-key`, { credentials: 'include' });
-      const { publicKey } = await res.json();
-
+      const existingReg = await navigator.serviceWorker.getRegistration();
+      if (!existingReg) {
+        throw new Error('Service worker is not active. Reload in production HTTPS mode.');
+      }
       const reg = await navigator.serviceWorker.ready;
+
+      const { publicKey } = await api.push.vapidPublicKey();
+      if (!publicKey) {
+        throw new Error('Push notifications are not configured on the server.');
+      }
+
       const subscription = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer,
       });
 
-      await fetch(`${API_BASE}/push/register`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subscription.toJSON() }),
-      });
+      try {
+        await api.push.register(subscription.toJSON());
+      } catch (regErr) {
+        await subscription.unsubscribe().catch(() => {});
+        throw regErr;
+      }
 
       setSubscribed(true);
     } catch (err) {
-      console.error('[PUSH] Subscribe failed:', err);
+      setError(err instanceof Error ? err.message : 'Failed to enable push notifications');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [supported]);
 
   const unsubscribe = useCallback(async () => {
+    if (!supported) return;
     setLoading(true);
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        await fetch(`${API_BASE}/push/unregister`, {
-          method: 'DELETE',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endpoint: sub.endpoint }),
-        });
-        await sub.unsubscribe();
-      }
-      setSubscribed(false);
-    } catch (err) {
-      console.error('[PUSH] Unsubscribe failed:', err);
-    }
-    setLoading(false);
-  }, []);
+    setError(null);
 
-  return { subscribed, supported, loading, subscribe, unsubscribe };
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) {
+        let serverError: unknown = null;
+        try {
+          await api.push.unregister(sub.endpoint);
+        } catch (err) {
+          serverError = err;
+        } finally {
+          await sub.unsubscribe().catch(() => {});
+        }
+        setSubscribed(false);
+        if (serverError) {
+          setError(
+            serverError instanceof Error
+              ? serverError.message
+              : 'Disabled on this device, but server unregister failed.',
+          );
+        }
+      } else {
+        setSubscribed(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to disable push notifications');
+    } finally {
+      setLoading(false);
+    }
+  }, [supported]);
+
+  return { supported, subscribed, permission, loading, error, subscribe, unsubscribe };
 }

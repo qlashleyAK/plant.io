@@ -1,28 +1,48 @@
 name: plantio
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mosquitto:
-    image: eclipse-mosquitto:2
+    image: ${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}
     container_name: pio-mosquitto
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "1883:1883"
-      - "9001:9001"
+      # Bound to loopback by default. Set MQTT_BIND_ADDR=0.0.0.0 only after
+      # enabling password_file + acl_file in mosquitto/config/mosquitto.conf.
+      # WebSocket port 9001 stays internal (browsers connect via Nginx /mqtt).
+      - "${MQTT_BIND_ADDR:-127.0.0.1}:1883:1883"
     volumes:
       - ./mosquitto/config:/mosquitto/config
       - ./mosquitto/data:/mosquitto/data
       - ./mosquitto/log:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 && nc -z 127.0.0.1 9001"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    mem_limit: 128m
+    logging: *default-logging
 
   minio:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:-minio/minio:latest}
     container_name: pio-minio
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "9000:9000"
-      - "9090:9090"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9090:9090"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-plantio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
     volumes:
       - minio-data:/data
     command: server /data --console-address ":9090"
@@ -31,121 +51,214 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
+    mem_limit: 512m
+    logging: *default-logging
 
   nodered:
     build: ./nodered
     image: plantio-nodered:latest
     container_name: pio-nodered
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # Grant USB access for Phidget hubs without running privileged.
+    # Comment out `devices` on hosts without /dev/bus/usb (e.g. non-hardware dev).
+    devices:
+      - "${PHIDGET_USB_PATH:-/dev/bus/usb}:/dev/bus/usb"
+    device_cgroup_rules:
+      - "c 189:* rmw"
     ports:
-      - "1880:1880"
+      # Bound to loopback; remote/LAN users access Node-RED via Nginx /nodered/ behind auth.
+      - "127.0.0.1:1880:1880"
     volumes:
       - ./nodered/data:/data
     environment:
-      - TZ=America/Chicago
+      - TZ=${TZ:-UTC}
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
+      - SUPPLY_TANK_HEIGHT_MM=${SUPPLY_TANK_HEIGHT_MM:-1000}
     depends_on:
-      - mosquitto
-    privileged: true
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1880/').then((r) => process.exit(r.ok || r.status === 401 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 384m
+    logging: *default-logging
 
   api:
     build: ./api
     image: plantio-api:latest
     container_name: pio-api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     volumes:
       - ./data:/app/data
     environment:
+      - TZ=${TZ:-UTC}
       - MQTT_BROKER=mqtt://mosquitto:1883
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
       - DATABASE_PATH=/app/data/plantio.db
       - PORT=3001
-      - ACCESS_KEY=${ACCESS_KEY:?set in .env}
-      - SESSION_SECRET=${SESSION_SECRET:?set in .env}
+      - ACCESS_KEY=${ACCESS_KEY:?set ACCESS_KEY in .env}
+      - SESSION_SECRET=${SESSION_SECRET:?set SESSION_SECRET in .env}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - COOKIE_SECURE=${COOKIE_SECURE:-}
       - S3_ENDPOINT=http://minio:9000
+      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-}
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-plantio}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:?set in .env}
-      - S3_BUCKET=plantio-media
-      - S3_REGION=us-east-1
-      - OLLAMA_HOST=http://192.168.40.199:11434
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-gemma3:27b-abliterated-vision}
-      - OLLAMA_TEXT_MODEL=${OLLAMA_TEXT_MODEL:-gpt-oss:20b-heretic-ara-v3}
-      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:?set in .env}
-      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:?set in .env}
-      - VAPID_SUBJECT=mailto:qlashley@plantio.net
+      - S3_SECRET_KEY=${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      - S3_BUCKET=${S3_BUCKET:-plantio-media}
+      - S3_REGION=${S3_REGION:-us-east-1}
+      - OLLAMA_HOST=${OLLAMA_HOST:-}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llava}
+      - OLLAMA_TEXT_MODEL=${OLLAMA_TEXT_MODEL:-llama3.1}
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-mailto:admin@example.com}
     depends_on:
-      - mosquitto
-      - minio
+      mosquitto:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 384m
+    logging: *default-logging
 
   capture:
     build: ./capture
     image: plantio-capture:latest
     container_name: pio-capture
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./data:/app/data
     environment:
-      - API_URL=http://api:3001
+      - TZ=${TZ:-UTC}
       - MQTT_BROKER=mqtt://mosquitto:1883
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
       - S3_ENDPOINT=http://minio:9000
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-plantio}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:?set in .env}
-      - S3_BUCKET=plantio-media
-      - S3_REGION=us-east-1
+      - S3_SECRET_KEY=${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      - S3_BUCKET=${S3_BUCKET:-plantio-media}
+      - S3_REGION=${S3_REGION:-us-east-1}
       - DATABASE_PATH=/app/data/plantio.db
     depends_on:
-      - api
-      - minio
-      - mosquitto
+      api:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    mem_limit: 256m
+    logging: *default-logging
 
   web:
     build: ./web
     image: plantio-web:latest
     container_name: pio-web
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "3000:80"
+      - "${WEB_PORT:-3000}:80"
     depends_on:
-      - api
-      - mosquitto
+      api:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/login.html"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    mem_limit: 128m
+    logging: *default-logging
 
   camera-plants:
     build: ./camera
     image: plantio-camera:latest
     container_name: pio-camera-plants
+    profiles:
+      - cameras
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     devices:
-      - "/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB_2.0_Camera_SN0001-video-index0:/dev/video0"
+      - "${CAMERA_PLANTS_DEVICE:-/dev/video0}:/dev/video0"
     environment:
       DEVICE: /dev/video0
-      RESOLUTION: 1920x1080
-      FPS: 10
+      RESOLUTION: ${CAMERA_PLANTS_RESOLUTION:-1920x1080}
+      FPS: ${CAMERA_PLANTS_FPS:-10}
       PORT: 8080
-    ports:
-      - "8082:8080"
+    # Unauthenticated MJPEG streams stay strictly on the internal Docker network.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/state > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    logging: *default-logging
 
   camera-roots:
     build: ./camera
     image: plantio-camera:latest
     container_name: pio-camera-roots
+    profiles:
+      - cameras
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     devices:
-      - "/dev/v4l/by-id/usb-HD_Camera_Manufacturer_HD_USB_Camera_2020062301-video-index0:/dev/video0"
+      - "${CAMERA_ROOTS_DEVICE:-/dev/video1}:/dev/video0"
     environment:
       DEVICE: /dev/video0
-      RESOLUTION: 1280x720
-      FPS: 10
+      RESOLUTION: ${CAMERA_ROOTS_RESOLUTION:-1280x720}
+      FPS: ${CAMERA_ROOTS_FPS:-10}
       PORT: 8080
-    ports:
-      - "8083:8080"
+    # Unauthenticated MJPEG streams stay strictly on the internal Docker network.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/state > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    logging: *default-logging
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
     container_name: pio-cloudflared
+    profiles:
+      - tunnel
     restart: unless-stopped
-    command: tunnel --no-autoupdate run --token eyJhIjoiNjczMTRhYmQ3ZDkzMjA1OTVjMjlkM2UyODZmMjNmNmIiLCJ0IjoiY2ZmZDQwMzItYjdkMC00Y2I4LWEyMjMtYjlkMWVkZTQzZjY0IiwicyI6Ik1EWTBNREk0TURBdE5UTTBNeTAwWXpObExUZ3dNRGN0WmpBNU0yTXlZMkUyTUdObSJ9
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?set in .env}
+    command: tunnel --no-autoupdate run
     depends_on:
-      - web
+      web:
+        condition: service_healthy
+    mem_limit: 128m
+    logging: *default-logging
 
 volumes:
   minio-data:
